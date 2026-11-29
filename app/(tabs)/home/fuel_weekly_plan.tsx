@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { supabase } from "../../../supabase";
+import { labourExportXLSX } from "@/lib/labour-xlsx-export";
 
 type Field = {tracecode_id:number;tracecode_name:string;tracecode_size:number|null;fuel_budget_name:string|null};
 type Programme = {fuel_budget_activity_id:number;description:string|null;sequence_no:number;tracecode_id:number;vehicle_job_id:number;vehicle_job_name:string;target_dap:number|null;calculated_quantity:number|null;planned_operations:number|null;total_budget_litres:number|null;budget_work_litres:number|null;budget_trip_litres:number|null;trip_litres_per_trip:number|null;budget_trip_count:number|null;class_code:string|null;fuel_plan_method:string|null;fuel_plan_unit:string|null;standard_ha_per_day:number|null;effective_hectares:number|null};
@@ -223,6 +224,37 @@ export default function FuelWeeklyPlanScreen() {
     for(const r of filtered){const key=displayClass(r);const current=grouped.get(key)||{litres:0,jobs:0};current.litres+=litresRemaining(r);current.jobs++;grouped.set(key,current);}
     return [...grouped.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   },[filtered]);
+  const exportWeeklyReport=()=>{
+    const columns=[
+      {label:"Machinery class",field:"machine_class"},
+      {label:"Field",field:"field"},
+      {label:"Job",field:"job"},
+      {label:"Hectares remaining",field:"hectares"},
+      {label:"Ha/day",field:"ha_per_day"},
+      {label:"Machine hours",field:"hours"},
+      {label:"Fuel (L)",field:"fuel_litres"},
+    ];
+    const detailRows=chosenRows.map(r=>({
+      machine_class:displayClass(r),
+      field:r.fieldName,
+      job:r.vehicle_job_name+(r.description?" · "+r.description:""),
+      hectares:(n(r.effective_hectares)>0?n(r.effective_hectares):r.fieldHa)*remainingFraction(r),
+      ha_per_day:n(r.standard_ha_per_day)||null,
+      hours:hoursFor(r),
+      fuel_litres:litresRemaining(r),
+    }));
+    const subtotalRows=hoursByClass.map(([name,v])=>({
+      _kind:"subtotal",machine_class:name+" total",field:"",job:"",
+      hectares:"",ha_per_day:"",hours:v.hours,fuel_litres:v.litres,
+    }));
+    const totalHours=hoursByClass.reduce((sum,[,v])=>sum+v.hours,0);
+    const totalFuel=hoursByClass.reduce((sum,[,v])=>sum+v.litres,0);
+    labourExportXLSX(
+      "Weekly_Operations_Machine_Hours_"+week,
+      columns,
+      [...detailRows,...subtotalRows,{_kind:"subtotal",machine_class:"ALL MACHINERY TOTAL",field:"",job:"",hectares:"",ha_per_day:"",hours:totalHours,fuel_litres:totalFuel}],
+    );
+  };
   return <ScrollView contentContainerStyle={s.page}>
     <JsplModuleHeader title="Weekly Fuel Planning" />
     <View style={s.header}>
@@ -287,7 +319,12 @@ export default function FuelWeeklyPlanScreen() {
       {clearError?<ThemedView style={s.card}><ThemedText style={s.error}>Historical completion unavailable: {clearError}. The database migration and admin membership must be configured.</ThemedText></ThemedView>:null}
       {planView==="chosen"?<>
       <ThemedView style={s.card}>
-        <ThemedText type="subtitle">Weekly operations and machinery hours</ThemedText>
+        <View style={s.header}>
+          <ThemedText type="subtitle">Weekly operations and machinery hours</ThemedText>
+          <Pressable style={s.button} disabled={chosenRows.length===0} onPress={()=>{try{exportWeeklyReport()}catch(e){setPlanMessage((e as Error).message)}}}>
+            <ThemedText>Export to Excel (.xlsx)</ThemedText>
+          </Pressable>
+        </View>
         <ThemedText style={s.small}>Estimated machine-hours = hectares remaining ÷ standard hectares per day × 12 hours. These are machine-hours, not elapsed clock time.</ThemedText>
         <ScrollView horizontal showsHorizontalScrollIndicator>
           <View>
