@@ -71,6 +71,9 @@ export default function FuelUnallocatedScreen() {
       .select(
         'fuel_issue_id,fuel_issue_date,vehicle_id,vehicle_name,vehicle_assignment_id,fuel_issued,fuel_allocated_total,fuel_unallocated'
       )
+      // The view also unions generator balances, which have no fuel_issue_id.
+      // Those must use the generator usage/allocation flow below instead.
+      .not('fuel_issue_id', 'is', null)
       .order('fuel_issue_date', { ascending: true })
       .order('fuel_issue_id', { ascending: true })
       .limit(1000);
