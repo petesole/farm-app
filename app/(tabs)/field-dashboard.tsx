@@ -345,6 +345,7 @@ export default function FieldDashboard() {
               {sortHeader("Season","season_name",styles.cSeason)}
               {sortHeader("Trace ID","tracecode_id",styles.cTraceId)}
               {sortHeader("TraceCode","tracecode_name",styles.cTrace)}
+              <Text style={[styles.cell,styles.headerText,styles.cEdit]}>Edit</Text>
               {sortHeader("Size","tracecode_size",styles.cSize)}
               {sortHeader("Irr","irrigation_type",styles.cIrr)}
               {sortHeader("Farm","farm_name",styles.cFarm)}
@@ -356,13 +357,13 @@ export default function FieldDashboard() {
               {sortHeader("Grow","growdays",styles.cGrow)}
               {sortHeader("Plant Pop","plant_population",styles.cPlantPop)}
               {sortHeader("Fuel Budget","fuel_budget_name",styles.cFuelBudget)}
-              <Text style={[styles.cell,styles.headerText,styles.cEdit]}>Edit</Text>
             </View>
             {sortedRows.map((r,idx)=>(
               <View key={r.tracecode_id??idx} style={[styles.row,idx%2===1&&styles.rowAlt]}>
                 <Text style={[styles.cell,styles.cSeason]}>{r.season_name??""}</Text>
                 <Text style={[styles.cell,styles.cTraceId]}>{r.tracecode_id??""}</Text>
                 <Text style={[styles.cell,styles.cTrace]}>{r.tracecode_name??""}</Text>
+                <View style={[styles.cell,styles.cEdit]}>{canEdit&&<Pressable style={styles.editBtn} onPress={()=>goToTracecodeEdit(r.tracecode_id)}><Text style={styles.editBtnText}>Edit</Text></Pressable>}</View>
                 <Text style={[styles.cell,styles.cSize]}>{formatSize(r.tracecode_size)}</Text>
                 <Text style={[styles.cell,styles.cIrr]}>{r.irrigation_type??""}</Text>
                 <Text style={[styles.cell,styles.cFarm]}>{r.farm_name??""}</Text>
@@ -374,7 +375,6 @@ export default function FieldDashboard() {
                 <Text style={[styles.cell,styles.cGrow]}>{r.growdays!=null && r.growweeks!=null?`${r.growdays}d / ${r.growweeks.toFixed(1)}w`:""}</Text>
                 <Text style={[styles.cell,styles.cPlantPop]}>{formatPlantPop(r.plant_population)}</Text>
                 <Text style={[styles.cell,styles.cFuelBudget]}>{r.fuel_budget_name??"—"}</Text>
-                <View style={[styles.cell,styles.cEdit]}>{canEdit&&<Pressable style={styles.editBtn} onPress={()=>goToTracecodeEdit(r.tracecode_id)}><Text style={styles.editBtnText}>Edit</Text></Pressable>}</View>
               </View>
             ))}
 
