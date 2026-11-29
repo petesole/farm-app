@@ -279,6 +279,7 @@ export default function FuelScreen() {
         <JsplDashboardButton title="Fuel Issue" onPress={() => router.push("/(tabs)/home/fuel_issue")} />
 
         <JsplDashboardButton title="Fuel Received" onPress={() => router.push("/(tabs)/home/fuel_received")} />
+        <JsplDashboardButton title="Monthly Received" onPress={() => router.push("/(tabs)/home/fuel_received_monthly")} />
 
         <JsplDashboardButton title="Fuel Unallocated" onPress={() => router.push("/(tabs)/home/fuel_unallocated")} />
 
