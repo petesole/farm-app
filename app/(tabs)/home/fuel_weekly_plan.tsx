@@ -225,7 +225,6 @@ export default function FuelWeeklyPlanScreen() {
       const k=displayClass(r),old=result.get(k)||{jobs:0,hours:0,unknown:0,litres:0};
       const hours=hoursFor(r);
       old.jobs++;old.hours+=hours??0;old.unknown+=hours==null?1:0;
-      const planned=approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}));
       old.litres+=weeklyLitresFor(r);
       result.set(k,old);
     }
@@ -361,7 +360,7 @@ export default function FuelWeeklyPlanScreen() {
               <ThemedText style={[s.tableCell,{width:140}]}>{r.vehicle_job_name}{r.description?" · "+r.description:""}</ThemedText>
               <ThemedText style={[s.tableCell,{width:95}]}>{displayClass(r)}</ThemedText>
               <ThemedText style={[s.tableCell,{width:70}]}>{fmt(hectaresRemainingFor(r))}</ThemedText>
-              <ThemedText style={[s.tableCell,{width:85}]}>{n(r.standard_ha_per_day)>0?fmt(n(r.standard_ha_per_day)):"—"}</ThemedText>
+              <ThemedText style={[s.tableCell,{width:85}]}>{n(approvalFor(r)?.approved_ha_per_day??r.standard_ha_per_day)>0?fmt(n(approvalFor(r)?.approved_ha_per_day??r.standard_ha_per_day)):"—"}</ThemedText>
               <ThemedText style={[s.tableCell,{width:75}]}>{hoursFor(r)==null?"Set rate":fmt(hoursFor(r)!,1)}</ThemedText>
               <ThemedText style={[s.tableCell,{width:85}]}>{fmt(weeklyLitresFor(r))}</ThemedText>
             </View>)}
