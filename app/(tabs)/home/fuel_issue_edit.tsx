@@ -6,29 +6,32 @@ import {Picker} from "@react-native-picker/picker";
 import {router} from "expo-router";
 import {ThemedText} from "@/components/themed-text";
 import {supabase} from "../../../supabase";
-type Issue={fuel_issue_id:number;fuel_issue_date:string;vehicle_id:number;fuel_issued:number;meter_reading:number|null;notes:string|null};
+type Issue={fuel_issue_id:number;fuel_issue_date:string;vehicle_id:number;fuel_issued:number;meter_reading:number|null;notes:string|null;outgrower_tracecode_id:number|null};
 type Vehicle={vehicle_id:number;vehicle_name:string;fuel_type:string;is_other:boolean;vehicle_discontinued:boolean;has_meter:boolean|null;meter_type:string|null};
+type OutgrowerTrace={tracecode_id:number;tracecode_name:string;end_date:string|null};
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
 export default function FuelIssueEdit(){
  const [dateInput,setDateInput]=useState(()=>fuelDateDisplay(today()));
- const [date,setDate]=useState(today()),[issues,setIssues]=useState<Issue[]>([]),[vehicles,setVehicles]=useState<Vehicle[]>([]);
- const [editing,setEditing]=useState<Issue|null|undefined>(undefined),[vehicleId,setVehicleId]=useState<number|null>(null);
+ const [date,setDate]=useState(today()),[issues,setIssues]=useState<Issue[]>([]),[vehicles,setVehicles]=useState<Vehicle[]>([]),[outgrowerTracecodes,setOutgrowerTracecodes]=useState<OutgrowerTrace[]>([]);
+ const [editing,setEditing]=useState<Issue|null|undefined>(undefined),[vehicleId,setVehicleId]=useState<number|null>(null),[outgrowerTracecodeId,setOutgrowerTracecodeId]=useState<number|null>(null);
  const [litres,setLitres]=useState(""),[meter,setMeter]=useState(""),[notes,setNotes]=useState("");
  const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
  async function load(d:string){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){setError("Invalid date.");return;}
   setLoading(true);setError("");setEditing(undefined);setDate(d);setDateInput(fuelDateDisplay(d));
-  const [a,b]=await Promise.all([
-   supabase.from("fuel_issue").select("fuel_issue_id,fuel_issue_date,vehicle_id,fuel_issued,meter_reading,notes").eq("fuel_issue_date",d).order("fuel_issue_id"),
-   supabase.from("vehicle").select("vehicle_id,vehicle_name,has_meter,meter_type,fuel_type,is_other,vehicle_discontinued").order("vehicle_name")
+  const [a,b,c]=await Promise.all([
+   supabase.from("fuel_issue").select("fuel_issue_id,fuel_issue_date,vehicle_id,fuel_issued,meter_reading,notes,outgrower_tracecode_id").eq("fuel_issue_date",d).order("fuel_issue_id"),
+   supabase.from("vehicle").select("vehicle_id,vehicle_name,has_meter,meter_type,fuel_type,is_other,vehicle_discontinued").order("vehicle_name"),
+   supabase.from("tracecode").select("tracecode_id,tracecode_name,end_date").ilike("tracecode_name","out%").is("end_date",null).order("tracecode_name")
   ]);
   if(a.error)setError(a.error.message);else setIssues((a.data??[]) as Issue[]);
   if(b.error)setError(b.error.message);else setVehicles((b.data??[]) as Vehicle[]);
+  if(c.error)setError(c.error.message);else setOutgrowerTracecodes((c.data??[]) as OutgrowerTrace[]);
   setLoading(false);
  }
  useEffect(()=>{load(today());},[]);
  function findDate(){const iso=fuelDateISO(dateInput);if(!iso){setError("Enter a valid date, e.g. 5/12 or 05/12/2026.");return;}load(iso);}
- function choose(r:Issue|null){setEditing(r);setVehicleId(r?.vehicle_id??null);setLitres(r?String(r.fuel_issued):"");setMeter(r?.meter_reading==null?"":String(r.meter_reading));setNotes(r?.notes??"");setError("");setNotice("");}
+ function choose(r:Issue|null){setEditing(r);setVehicleId(r?.vehicle_id??null);setOutgrowerTracecodeId(r?.outgrower_tracecode_id??null);setLitres(r?String(r.fuel_issued):"");setMeter(r?.meter_reading==null?"":String(r.meter_reading));setNotes(r?.notes??"");setError("");setNotice("");}
  async function save(){
   if(editing===undefined)return;
   // Frontend safeguard only. Real permission enforcement must also be in RLS.
@@ -44,7 +47,8 @@ export default function FuelIssueEdit(){
   if(meterValue!==null&&(!Number.isFinite(meterValue)||meterValue<0)){setError("Invalid meter reading.");return;}
   const vehicle=vehicles.find(v=>Number(v.vehicle_id)===Number(vehicleId));
   if((editing===null||vehicleId!==editing.vehicle_id)&&(!vehicle||vehicle.fuel_type!=="DIESEL"||vehicle.vehicle_discontinued)){setError("Select active diesel equipment.");return;}
-  if(vehicle?.is_other&&!notes.replace(/^\[UNPLANNED\]\s*/i,"").trim()){setError("Description required for Other diesel use.");return;}
+  if(outgrowerTracecodeId!==null&&(!vehicle?.is_other||!outgrowerTracecodes.some(t=>t.tracecode_id===outgrowerTracecodeId))){setError("Select a valid outgrower trace code under Other.");return;}
+  if(vehicle?.is_other&&outgrowerTracecodeId===null&&!notes.replace(/^\[UNPLANNED\]\s*/i,"").trim()){setError("Description required for Other diesel use.");return;}
   if(vehicle?.has_meter&&meterValue===null){setError("Enter the vehicle meter reading.");return;}
   if(vehicle?.has_meter&&meterValue!==null){
    // Compare against the adjacent recorded readings in chronological order.
@@ -63,7 +67,7 @@ export default function FuelIssueEdit(){
    if(next&&meterValue>Number(next.meter_reading)){setError("Reading cannot exceed "+next.meter_reading+" (next reading on "+next.fuel_issue_date+").");return;}
   }
   setSaving(true);setError("");
-  const payload={fuel_issue_date:date,vehicle_id:vehicleId,fuel_issued:qty,meter_reading:vehicle?.has_meter?meterValue:null,notes:notes.trim()||null};
+  const payload={fuel_issue_date:date,vehicle_id:vehicleId,fuel_issued:qty,meter_reading:vehicle?.has_meter?meterValue:null,outgrower_tracecode_id:vehicle?.is_other?outgrowerTracecodeId:null,notes:notes.trim()||null};
   const result=editing===null?await supabase.from("fuel_issue").insert(payload).select("fuel_issue_id"):await supabase.from("fuel_issue").update(payload).eq("fuel_issue_id",editing.fuel_issue_id).select("fuel_issue_id");
   setSaving(false);
   if(result.error){setError(result.error.message);return;}
@@ -81,13 +85,14 @@ export default function FuelIssueEdit(){
   {!!error&&<ThemedText style={{color:"red"}}>{error}</ThemedText>}
   {!!notice&&<ThemedText>{notice}</ThemedText>}
   {loading?<ActivityIndicator/>:<View style={s.card}><ThemedText type="subtitle">Issues on {fuelDateDisplay(date)}</ThemedText>
-   {issues.map(r=><Pressable key={r.fuel_issue_id} style={s.btn} onPress={()=>choose(r)}><ThemedText>#{r.fuel_issue_id} · {vehicles.find(v=>v.vehicle_id===r.vehicle_id)?.vehicle_name??"Vehicle"} · {r.fuel_issued} L — Edit</ThemedText></Pressable>)}
+   {issues.map(r=><Pressable key={r.fuel_issue_id} style={s.btn} onPress={()=>choose(r)}><ThemedText>#{r.fuel_issue_id} · {r.outgrower_tracecode_id?outgrowerTracecodes.find(t=>t.tracecode_id===r.outgrower_tracecode_id)?.tracecode_name??"Outgrower":vehicles.find(v=>v.vehicle_id===r.vehicle_id)?.vehicle_name??"Vehicle"} · {r.fuel_issued} L — Edit</ThemedText></Pressable>)}
    {!issues.length&&<ThemedText>No issues on this date.</ThemedText>}
    <Pressable style={s.btn} onPress={()=>choose(null)}><ThemedText>+ Add missing fuel issue</ThemedText></Pressable>
   </View>}
   {editing!==undefined&&<View style={s.card}>
    <ThemedText type="subtitle">{editing===null?"Add fuel issue":"Edit issue #"+editing.fuel_issue_id}</ThemedText>
-   <ThemedText>Vehicle</ThemedText><View style={s.picker}><Picker selectedValue={vehicleId} onValueChange={v=>setVehicleId(Number(v)>0?Number(v):null)}><Picker.Item label="Select vehicle" value={null}/>{vehicles.filter(v=>(v.fuel_type==="DIESEL"&&!v.vehicle_discontinued)||v.vehicle_id===editing?.vehicle_id).map(v=><Picker.Item key={v.vehicle_id} value={v.vehicle_id} label={v.vehicle_name}/>)}</Picker></View>
+   <ThemedText>Vehicle</ThemedText><View style={s.picker}><Picker selectedValue={vehicleId} onValueChange={v=>{setVehicleId(Number(v)>0?Number(v):null);setOutgrowerTracecodeId(null);}}><Picker.Item label="Select vehicle" value={null}/>{vehicles.filter(v=>(v.fuel_type==="DIESEL"&&!v.vehicle_discontinued)||v.vehicle_id===editing?.vehicle_id).map(v=><Picker.Item key={v.vehicle_id} value={v.vehicle_id} label={v.vehicle_name}/>)}</Picker></View>
+   {vehicles.find(v=>v.vehicle_id===vehicleId)?.is_other&&<><ThemedText>Outgrower trace code (for direct issues)</ThemedText><View style={s.picker}><Picker selectedValue={outgrowerTracecodeId} onValueChange={v=>setOutgrowerTracecodeId(Number(v)>0?Number(v):null)}><Picker.Item label="Other use (not an outgrower)" value={null}/>{outgrowerTracecodes.map(t=><Picker.Item key={t.tracecode_id} value={t.tracecode_id} label={t.tracecode_name}/>)}</Picker></View></>}
    <ThemedText>Litres issued</ThemedText><TextInput accessibilityLabel="Litres issued" style={s.input} value={litres} onChangeText={setLitres} keyboardType="numeric"/>
    <ThemedText>Meter reading (if vehicle has meter)</ThemedText><TextInput accessibilityLabel="Vehicle meter reading" style={s.input} value={meter} onChangeText={setMeter} keyboardType="numeric"/>
    <ThemedText>Notes</ThemedText><TextInput accessibilityLabel="Fuel issue notes" style={s.input} value={notes} onChangeText={setNotes}/>
