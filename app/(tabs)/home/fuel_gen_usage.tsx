@@ -227,7 +227,6 @@ export default function FuelGenUsageScreen() {
   if (error) return (
     <ScrollView contentContainerStyle={styles.page}>
       <JsplModuleHeader title="Generator Fuel Allocation" subtitle={balance?.vehicle_name || "Generator"} backLabel="Fuel Unallocated" backHref="/(tabs)/home/fuel_unallocated"/>
-      <ThemedText type="title">Generator Fuel Allocation</ThemedText>
       <ThemedText style={styles.error}>{error}</ThemedText>
       <Pressable style={styles.button} onPress={()=>router.replace("/(tabs)/home/fuel_unallocated")}><ThemedText style={styles.buttonText}>Back to Fuel Unallocated</ThemedText></Pressable>
       {!isAdmin&&<ThemedText style={styles.muted}>Fuel staff can view generator balances on Fuel Unallocated. Only Admin can enter usage.</ThemedText>}
@@ -240,7 +239,6 @@ export default function FuelGenUsageScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <JsplModuleHeader title="Generator Fuel Allocation"/>
-      <ThemedText type="subtitle">{balance?.vehicle_name || "Generator"}</ThemedText>
       <View style={[styles.layout,wide&&styles.layoutWide]}>
         <ThemedView style={[styles.panel,{width:paneWidth}]}>
           <ThemedText type="subtitle">Current balance</ThemedText>
@@ -309,7 +307,7 @@ export default function FuelGenUsageScreen() {
 }
 
 const styles=StyleSheet.create({
-  page:{padding:16,gap:12,flexGrow:1},
+  page:{padding:16,gap:12,flexGrow:1,backgroundColor:jsplColors.background},
   center:{flex:1,alignItems:"center",justifyContent:"center",gap:8},
 
   layout:{gap:12,alignItems:"stretch"},
