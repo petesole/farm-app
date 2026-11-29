@@ -1,4 +1,5 @@
 import {displayJsplDate} from "@/utils/jspl-input";
+import { labourExportXLSX } from "@/lib/labour-xlsx-export";
 import { zimTodayISO } from "@/lib/zimDate";
 import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
 // app/(tabs)/home/fuel_weekly_plan.tsx
@@ -191,14 +192,32 @@ export default function FuelWeeklyPlanScreen() {
   const selectedKeys=new Set(chosen.map(clearedKey));
   const approvalByKey=new Map(approvals.map(a=>[clearedKey(a),a]));
   const otherWeekByKey=new Map(allChosen.filter(j=>j.week_start!==week).map(j=>[clearedKey(j),j.week_start]));
-  const chosenRows=filtered.filter(r=>selectedKeys.has(clearedKey({...r,target_dap:r.target_dap!})));
+  // The weekly report must show every job selected for this week, regardless of
+  // filters being used to find jobs in the available-budget list.
+  const chosenRows=scheduled.filter(r=>selectedKeys.has(clearedKey({...r,target_dap:r.target_dap!}))).sort((a,b)=>{
+    if(sortBy==="trace")return a.fieldName.localeCompare(b.fieldName)||a.scheduledDate.localeCompare(b.scheduledDate);
+    if(sortBy==="job")return a.vehicle_job_name.localeCompare(b.vehicle_job_name)||a.scheduledDate.localeCompare(b.scheduledDate);
+    if(sortBy==="class")return displayClass(a).localeCompare(displayClass(b))||a.scheduledDate.localeCompare(b.scheduledDate);
+    return Number(b.overdue)-Number(a.overdue)||a.scheduledDate.localeCompare(b.scheduledDate);
+  });
   const remainingFraction=(r:Row)=>n(r.planned_operations)>0?r.remainingOperations/n(r.planned_operations):1;
+  const approvalFor=(r:Row)=>approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}));
+  const hectaresRemainingFor=(r:Row)=>{
+    const approval=approvalFor(r);
+    const baseHa=approval?.approved_hectares??(n(r.effective_hectares)>0?n(r.effective_hectares):r.fieldHa);
+    return baseHa*remainingFraction(r);
+  };
+  const weeklyLitresFor=(r:Row)=>{
+    const approval=approvalFor(r);
+    return approval
+      ?approval.approved_work_litres+(approval.include_trip_fuel?approval.approved_trips*approval.trip_litres:0)
+      :n(r.total_budget_litres)*remainingFraction(r);
+  };
   const hoursFor=(r:Row)=>{
-    const approval=approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}));
-    const ha=approval?approval.approved_hectares:n(r.effective_hectares)>0?n(r.effective_hectares):r.fieldHa;
+    const approval=approvalFor(r);
     const rate=n(approval?.approved_ha_per_day??r.standard_ha_per_day);
     if(rate<=0)return null;
-    return ha*remainingFraction(r)/rate*12;
+    return hectaresRemainingFor(r)/rate*12;
   };
   const hoursByClass=useMemo(()=>{
     const result=new Map<string,{jobs:number;hours:number;unknown:number;litres:number}>();
@@ -207,12 +226,12 @@ export default function FuelWeeklyPlanScreen() {
       const hours=hoursFor(r);
       old.jobs++;old.hours+=hours??0;old.unknown+=hours==null?1:0;
       const planned=approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}));
-      old.litres+=planned?planned.approved_work_litres+(planned.include_trip_fuel?planned.approved_trips*planned.trip_litres:0):n(r.total_budget_litres)*remainingFraction(r);
+      old.litres+=weeklyLitresFor(r);
       result.set(k,old);
     }
     return [...result.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   },[chosenRows]);
-  const chosenLitres=chosenRows.reduce((sum,r)=>{const a=approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}));return sum+(a?a.approved_work_litres+(a.include_trip_fuel?a.approved_trips*a.trip_litres:0):n(r.total_budget_litres)*remainingFraction(r));},0);
+  const chosenLitres=chosenRows.reduce((sum,r)=>sum+weeklyLitresFor(r),0);
   const litresRemaining=(r:Row)=>n(r.total_budget_litres)*remainingFraction(r);
   const total=filtered.reduce((sum,r)=>sum+litresRemaining(r),0);
   const missingDates=useMemo(()=>{
@@ -224,6 +243,37 @@ export default function FuelWeeklyPlanScreen() {
     for(const r of filtered){const key=displayClass(r);const current=grouped.get(key)||{litres:0,jobs:0};current.litres+=litresRemaining(r);current.jobs++;grouped.set(key,current);}
     return [...grouped.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   },[filtered]);
+  const exportWeeklyReport=()=>{
+    const columns=[
+      {label:"Machinery class",field:"machine_class"},
+      {label:"Field",field:"field"},
+      {label:"Job",field:"job"},
+      {label:"Hectares remaining",field:"hectares"},
+      {label:"Ha/day",field:"ha_per_day"},
+      {label:"Machine hours",field:"hours"},
+      {label:"Planned fuel (L)",field:"fuel_litres"},
+    ];
+    const detailRows=chosenRows.map(r=>({
+      machine_class:displayClass(r),
+      field:r.fieldName,
+      job:r.vehicle_job_name+(r.description?" · "+r.description:""),
+      hectares:hectaresRemainingFor(r),
+      ha_per_day:n(approvalFor(r)?.approved_ha_per_day??r.standard_ha_per_day)||null,
+      hours:hoursFor(r),
+      fuel_litres:weeklyLitresFor(r),
+    }));
+    const totalHours=chosenRows.reduce((sum,r)=>sum+(hoursFor(r)??0),0);
+    const totalFuel=chosenRows.reduce((sum,r)=>sum+weeklyLitresFor(r),0);
+    const subtotalRows=hoursByClass.map(([name,v])=>({
+      _kind:"subtotal",machine_class:name+" total",field:"",job:"",
+      hectares:"",ha_per_day:"",hours:v.hours,fuel_litres:v.litres,
+    }));
+    labourExportXLSX(
+      "Weekly_Operations_Machine_Hours_"+week,
+      columns,
+      [...detailRows,...subtotalRows,{_kind:"subtotal",machine_class:"ALL MACHINERY TOTAL",field:"",job:"",hectares:"",ha_per_day:"",hours:totalHours,fuel_litres:totalFuel}],
+    );
+  };
   return <ScrollView contentContainerStyle={s.page}>
     <JsplModuleHeader title="Weekly Fuel Planning" />
     <View style={s.header}>
@@ -269,7 +319,7 @@ export default function FuelWeeklyPlanScreen() {
     </ThemedView>
     <ThemedView style={s.card}>
       <ThemedText type="subtitle">Weekly fuel planning estimates</ThemedText>
-      <ThemedText style={s.bold}>{chosen.length} jobs selected · {fmt(chosenLitres)} L shown with current filters</ThemedText>
+      <ThemedText style={s.bold}>{chosenRows.length} jobs in weekly report · {fmt(chosenLitres)} L planned fuel</ThemedText>
       <View style={s.nav}>
         <Choice label="Budget jobs" selected={planView==="budget"} onPress={()=>setPlanView("budget")}/>
         <Choice label="My weekly plan" selected={planView==="chosen"} onPress={()=>setPlanView("chosen")}/>
@@ -288,8 +338,13 @@ export default function FuelWeeklyPlanScreen() {
       {clearError?<ThemedView style={s.card}><ThemedText style={s.error}>Historical completion unavailable: {clearError}. The database migration and admin membership must be configured.</ThemedText></ThemedView>:null}
       {planView==="chosen"?<>
       <ThemedView style={s.card}>
-        <ThemedText type="subtitle">Weekly operations and machinery hours</ThemedText>
-        <ThemedText style={s.small}>Estimated machine-hours = hectares remaining ÷ standard hectares per day × 12 hours. These are machine-hours, not elapsed clock time.</ThemedText>
+        <View style={s.header}>
+          <ThemedText type="subtitle">Weekly operations and machinery hours</ThemedText>
+          <Pressable style={s.button} disabled={chosenRows.length===0} onPress={()=>{try{exportWeeklyReport()}catch(e){setPlanMessage((e as Error).message)}}}>
+            <ThemedText>Export to Excel (.xlsx)</ThemedText>
+          </Pressable>
+        </View>
+        <ThemedText style={s.small}>All jobs selected for this week are included, regardless of the filters used to find them above. Estimated machine-hours = hectares remaining ÷ ha/day × 12 hours.</ThemedText>
         <ScrollView horizontal showsHorizontalScrollIndicator>
           <View>
             <View style={[s.tableRow,s.tableHeader]}>
@@ -305,10 +360,10 @@ export default function FuelWeeklyPlanScreen() {
               <ThemedText style={[s.tableCell,{width:110}]}>{r.fieldName}</ThemedText>
               <ThemedText style={[s.tableCell,{width:140}]}>{r.vehicle_job_name}{r.description?" · "+r.description:""}</ThemedText>
               <ThemedText style={[s.tableCell,{width:95}]}>{displayClass(r)}</ThemedText>
-              <ThemedText style={[s.tableCell,{width:70}]}>{fmt((n(r.effective_hectares)>0?n(r.effective_hectares):r.fieldHa)*remainingFraction(r))}</ThemedText>
+              <ThemedText style={[s.tableCell,{width:70}]}>{fmt(hectaresRemainingFor(r))}</ThemedText>
               <ThemedText style={[s.tableCell,{width:85}]}>{n(r.standard_ha_per_day)>0?fmt(n(r.standard_ha_per_day)):"—"}</ThemedText>
               <ThemedText style={[s.tableCell,{width:75}]}>{hoursFor(r)==null?"Set rate":fmt(hoursFor(r)!,1)}</ThemedText>
-              <ThemedText style={[s.tableCell,{width:85}]}>{fmt(litresRemaining(r))}</ThemedText>
+              <ThemedText style={[s.tableCell,{width:85}]}>{fmt(weeklyLitresFor(r))}</ThemedText>
             </View>)}
           </View>
         </ScrollView>
@@ -317,7 +372,7 @@ export default function FuelWeeklyPlanScreen() {
       </ThemedView>
       <ThemedView style={s.card}>
         <ThemedText type="subtitle">Selected jobs for {displayJsplDate(week)} ({chosenRows.length})</ThemedText>
-        {chosenRows.length===0?<ThemedText>No jobs selected for this week with the current filters.</ThemedText>:chosenRows.map(r=><View key={r.key}><JobLine r={r} estimate={litresRemaining(r)} chosen selectedDisabled={!planReady||!!planSaving} onSelect={()=>toggleChosen(r)}/><PlanningEditor r={r} week={week} approval={approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}))} editable={canClear} refresh={refresh}/></View>)}
+        {chosenRows.length===0?<ThemedText>No jobs selected for this week.</ThemedText>:chosenRows.map(r=><View key={r.key}><JobLine r={r} estimate={litresRemaining(r)} chosen selectedDisabled={!planReady||!!planSaving} onSelect={()=>toggleChosen(r)}/><PlanningEditor r={r} week={week} approval={approvalByKey.get(clearedKey({...r,target_dap:r.target_dap!}))} editable={canClear} refresh={refresh}/></View>)}
       </ThemedView></>:<>
       <ThemedView style={s.card}>
         <ThemedText type="subtitle">All unfinished field jobs ({filtered.length})</ThemedText>
