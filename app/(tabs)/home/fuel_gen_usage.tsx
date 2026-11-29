@@ -41,10 +41,7 @@ type GenBalance = {
   vehicle_id: number;
   vehicle_name: string | null;
   vehicle_assignment_id: number | null;
-  consumption_lph: number | null;
-  fuel_issued_total: number;
-  hours_used_total: number;
-  fuel_used_total: number;
+  consumption: number | null;
   fuel_remaining: number;
   hours_remaining: number | null;
 };
@@ -84,7 +81,7 @@ export default function FuelGenUsageScreen() {
     const { data, error } = await supabase
       .from('fuel_gen_balance_v')
       .select(
-        'vehicle_id,vehicle_name,vehicle_assignment_id,consumption_lph,fuel_issued_total,hours_used_total,fuel_used_total,fuel_remaining,hours_remaining'
+        'vehicle_id,vehicle_name,vehicle_assignment_id,consumption,fuel_remaining,hours_remaining'
       )
       .eq('vehicle_id', vehicleId)
       .single();
@@ -234,7 +231,7 @@ export default function FuelGenUsageScreen() {
         )}
 
         <ThemedText style={styles.small}>
-          Consumption: {n0(balance.consumption_lph).toFixed(2)} L/hr
+          Consumption: {n0(balance.consumption).toFixed(2)} L/hr
         </ThemedText>
         <ThemedText style={styles.small}>
           Fuel remaining: {n0(balance.fuel_remaining).toFixed(0)} L
