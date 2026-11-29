@@ -62,10 +62,15 @@ export default function FuelUnallocatedScreen() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [rows, setRows] = useState<UnifiedRow[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setErr(null);
+
+    const { data: roles } = await supabase.rpc('my_farm_app_roles');
+    const admin = Array.isArray(roles) && roles.map((role: string) => String(role).toLowerCase()).includes('admin');
+    setIsAdmin(admin);
 
     const issuesRes = await supabase
       .from('fuel_issue_unallocated_v')
@@ -147,13 +152,14 @@ export default function FuelUnallocatedScreen() {
       return;
     }
 
+    if (!isAdmin) return;
     router.push({
       pathname: '/(tabs)/home/fuel_gen_usage',
       params: { vehicle_id: String(r.vehicle_id) },
     });
   };
 
-  const actionLabel = (r: UnifiedRow) => (r.kind === 'issue' ? 'Allocate' : 'Gen Usage');
+  const actionLabel = (r: UnifiedRow) => (r.kind === 'issue' ? 'Allocate' : isAdmin ? 'Manage Usage' : 'Admin only');
 
   const totalUnalloc = useMemo(() => {
     return rows.reduce((sum, r) => (r.kind === 'issue' ? sum + n0(r.unallocated) : sum), 0);
@@ -215,7 +221,7 @@ export default function FuelUnallocatedScreen() {
         </ThemedView>
       ) : (
         rows.map((r) => (
-          <Pressable key={r.key} style={styles.itemCard} onPress={() => onAction(r)}>
+          <View key={r.key} style={styles.itemCard}>
             <View style={styles.itemTop}>
               <ThemedText style={styles.itemTitle}>{r.vehicle_name ?? 'Unknown'}</ThemedText>
 
@@ -266,10 +272,10 @@ export default function FuelUnallocatedScreen() {
               </>
             )}
 
-            <Pressable style={styles.actionBtn} onPress={() => onAction(r)}>
-              <ThemedText style={styles.actionText}>{actionLabel(r)} →</ThemedText>
+            <Pressable style={styles.actionBtn} onPress={() => onAction(r)} disabled={r.kind === 'gen' && !isAdmin}>
+              <ThemedText style={[styles.actionText, r.kind === 'gen' && !isAdmin ? { opacity: 0.55 } : null]}>{actionLabel(r)}{r.kind === 'issue' || isAdmin ? ' →' : ''}</ThemedText>
             </Pressable>
-          </Pressable>
+          </View>
         ))
       )}
 
