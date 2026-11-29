@@ -6,6 +6,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { supabase } from "../../../supabase";
+import { jsplColors, jsplRadii, jsplSpacing } from "@/constants/jspl-design";
 
 function toISODate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -225,7 +226,7 @@ export default function FuelGenUsageScreen() {
   if (loading) return <ThemedView style={styles.center}><ActivityIndicator/><ThemedText>Loading generator history…</ThemedText></ThemedView>;
   if (error) return (
     <ScrollView contentContainerStyle={styles.page}>
-      <JsplModuleHeader title="Generator Fuel Allocation"/>
+      <JsplModuleHeader title="Generator Fuel Allocation" subtitle={balance?.vehicle_name || "Generator"} backLabel="Fuel Unallocated" backHref="/(tabs)/home/fuel_unallocated"/>
       <ThemedText type="title">Generator Fuel Allocation</ThemedText>
       <ThemedText style={styles.error}>{error}</ThemedText>
       <Pressable style={styles.button} onPress={()=>router.replace("/(tabs)/home/fuel_unallocated")}><ThemedText style={styles.buttonText}>Back to Fuel Unallocated</ThemedText></Pressable>
@@ -234,15 +235,12 @@ export default function FuelGenUsageScreen() {
   );
 
   const metric=(label:string,value:string)=><View style={styles.metric}><ThemedText style={styles.metricLabel}>{label}</ThemedText><ThemedText style={styles.metricValue}>{value}</ThemedText></View>;
-  const paneWidth=wide?"48%":"100%";
+  const paneWidth=wide?"49%":"100%";
 
   return (
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <JsplModuleHeader title="Generator Fuel Allocation"/>
-      <View style={styles.headingRow}>
-        <View><ThemedText type="title">Generator Fuel Allocation</ThemedText><ThemedText style={styles.muted}>{balance?.vehicle_name||"Generator"}</ThemedText></View>
-        <Pressable style={styles.backButton} onPress={()=>router.replace("/(tabs)/home/fuel_unallocated")}><ThemedText style={styles.backText}>Fuel Unallocated</ThemedText></Pressable>
-      </View>
+      <ThemedText type="subtitle">{balance?.vehicle_name || "Generator"}</ThemedText>
       <View style={[styles.layout,wide&&styles.layoutWide]}>
         <ThemedView style={[styles.panel,{width:paneWidth}]}>
           <ThemedText type="subtitle">Current balance</ThemedText>
@@ -313,43 +311,41 @@ export default function FuelGenUsageScreen() {
 const styles=StyleSheet.create({
   page:{padding:16,gap:12,flexGrow:1},
   center:{flex:1,alignItems:"center",justifyContent:"center",gap:8},
-  headingRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:10},
+
   layout:{gap:12,alignItems:"stretch"},
   layoutWide:{flexDirection:"row",alignItems:"flex-start"},
-  panel:{padding:14,borderRadius:14,borderWidth:1,borderColor:"#D0D5DD",gap:12},
+  panel:{padding:jsplSpacing.md,borderRadius:jsplRadii.md,borderWidth:1,borderColor:jsplColors.border,backgroundColor:jsplColors.surface,gap:jsplSpacing.md},
   historyPanel:{minHeight:480},
   metrics:{flexDirection:"row",flexWrap:"wrap",gap:8},
-  metric:{flex:1,minWidth:95,borderWidth:1,borderColor:"#D0D5DD",borderRadius:10,padding:10,gap:5},
+  metric:{flex:1,minWidth:95,borderWidth:1,borderColor:jsplColors.border,borderRadius:jsplRadii.sm,padding:10,gap:5,backgroundColor:jsplColors.surface},
   metricLabel:{fontSize:12,opacity:0.7},
   metricValue:{fontSize:17,fontWeight:"800"},
   fieldRow:{flexDirection:"row",gap:8},
   field:{flex:1,gap:5},
   label:{fontWeight:"700"},
-  input:{borderWidth:1,borderColor:"#D0D5DD",borderRadius:10,paddingHorizontal:10,paddingVertical:11,backgroundColor:"#FFFFFF",color:"#101828"},
-  calcBox:{flex:1,borderWidth:1,borderColor:"#98A2B3",borderRadius:10,padding:11,gap:5,backgroundColor:"#F2F4F7"},
+  input:{borderWidth:1,borderColor:jsplColors.border,borderRadius:jsplRadii.sm,paddingHorizontal:10,paddingVertical:11,backgroundColor:jsplColors.surface,color:jsplColors.text},
+  calcBox:{flex:1,borderWidth:1,borderColor:jsplColors.border,borderRadius:jsplRadii.sm,padding:11,gap:5,backgroundColor:jsplColors.background},
   muted:{opacity:0.72},
   traceOption:{flexDirection:"row",alignItems:"center",gap:10,padding:10,borderWidth:1,borderColor:"#D0D5DD",borderRadius:9},
-  traceSelected:{borderColor:"#1B5E20",backgroundColor:"#E8F5E9"},
+  traceSelected:{borderColor:jsplColors.primary,backgroundColor:jsplColors.background},
   checkbox:{width:18,height:18,borderWidth:1,borderColor:"#667085",borderRadius:4},
-  checked:{backgroundColor:"#1B5E20",borderColor:"#1B5E20"},
+  checked:{backgroundColor:jsplColors.primary,borderColor:jsplColors.primary},
   traceText:{flex:1},
-  button:{borderRadius:12,padding:13,alignItems:"center",backgroundColor:"#176B36"},
+  button:{borderRadius:jsplRadii.md,padding:13,alignItems:"center",backgroundColor:jsplColors.primary},
   buttonText:{color:"#FFFFFF",fontWeight:"800"},
   disabled:{opacity:0.6},
-  backButton:{borderWidth:1,borderColor:"#D0D5DD",borderRadius:10,padding:9},
-  backText:{fontWeight:"700"},
-  secondaryButton:{borderWidth:1,borderColor:"#D0D5DD",borderRadius:10,padding:10,alignItems:"center"},
+  secondaryButton:{borderWidth:1,borderColor:jsplColors.border,borderRadius:jsplRadii.sm,padding:10,alignItems:"center"},
   secondaryText:{fontWeight:"700"},
-  error:{color:"#B42318",fontWeight:"700"},
-  success:{color:"#067647",fontWeight:"700"},
+  error:{color:jsplColors.danger,fontWeight:"700"},
+  success:{color:jsplColors.primary,fontWeight:"700"},
   historyScroll:{maxHeight:560},
   tableRow:{flexDirection:"row",borderBottomWidth:1,borderBottomColor:"#EAECF0",minHeight:42,alignItems:"center"},
-  tableHeader:{backgroundColor:"#F2F4F7"},
+  tableHeader:{backgroundColor:jsplColors.background},
   cell:{width:84,paddingHorizontal:6,paddingVertical:8,fontSize:12},
   headerCell:{fontWeight:"800",color:"#344054"},
   dateCell:{width:100},
   kindCell:{width:92},
   balanceCell:{fontWeight:"800",width:100},
   tracesCell:{width:220},
-  highlightRow:{backgroundColor:"#D1FADF"}
+  highlightRow:{backgroundColor:jsplColors.background}
 });
