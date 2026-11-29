@@ -44,6 +44,8 @@ type VehicleRow = {
   tractor_class_id: number | string | null;
 };
 
+type OutgrowerTrace = { tracecode_id: number; tracecode_name: string; };
+
 type DashboardForStock = {
   current_stock: number;
 };
@@ -72,6 +74,8 @@ export default function FuelIssueScreen() {
   const [saving, setSaving] = useState(false);
 
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
+  const [outgrowerTracecodes, setOutgrowerTracecodes] = useState<OutgrowerTrace[]>([]);
+  const [outgrowerTracecodeId, setOutgrowerTracecodeId] = useState<number | null>(null);
   const [vehicleTypes, setVehicleTypes] = useState<{vehicle_type_id:number;type_name:string}[]>([]);
   const [typeFilter, setTypeFilter] = useState<number | null>(null);
   const visibleVehicles = useMemo(() => vehicles.filter(v => v.fuel_type==='DIESEL'&&!v.vehicle_discontinued&&(typeFilter === null || Number(v.vehicle_type_id) === typeFilter)), [vehicles,typeFilter]);
@@ -141,6 +145,10 @@ export default function FuelIssueScreen() {
     [vehicles, vehicleId]
   );
 
+  const selectedOutgrower = outgrowerTracecodes.find(t => t.tracecode_id === outgrowerTracecodeId) ?? null;
+  const otherTypeId = Number(vehicleTypes.find(t => t.type_name.trim().toLowerCase() === 'other')?.vehicle_type_id ?? -1);
+  const otherVehicle = vehicles.find(v => v.is_other && Number(v.vehicle_type_id) === otherTypeId) ?? null;
+  const isOutgrowerIssue = outgrowerTracecodeId !== null;
   const vehicleType = Number(selectedVehicle?.vehicle_type_id ?? 0);
   const tractorClass = Number(selectedVehicle?.tractor_class_id ?? 0);
   const planEligible = !selectedVehicle?.is_other && (vehicleType === 1 || vehicleType === 2 || [1, 2, 3, 10].includes(tractorClass));
@@ -154,7 +162,7 @@ export default function FuelIssueScreen() {
     if(vehicleType===2) return /tpt|transport|haul|cart|truck|produce/.test(jobName);
     return vehicleType===1 && Number(j.tractor_class_id)===tractorClass;
   });
-  const issueUnplanned = !planEligible || unplanned;
+  const issueUnplanned = isOutgrowerIssue || !planEligible || unplanned;
   const showMeter = !!selectedVehicle?.has_meter;
   const meterLabel =
     selectedVehicle?.meter_type === 'KM'
@@ -198,6 +206,17 @@ export default function FuelIssueScreen() {
       setVehicleId(null);
       setLoading(false);
       return;
+    }
+
+    const {data:outgrowers,error:outgrowerError} = await supabase.from('tracecode')
+      .select('tracecode_id,tracecode_name,end_date')
+      .ilike('tracecode_name','out%').is('end_date',null)
+      .order('tracecode_name',{ascending:true});
+    if (outgrowerError) {
+      Alert.alert('Outgrower list load failed', outgrowerError.message);
+      setOutgrowerTracecodes([]);
+    } else {
+      setOutgrowerTracecodes((outgrowers ?? []) as OutgrowerTrace[]);
     }
 
     const list = ((data ?? []) as VehicleRow[]).filter(v=>v.fuel_type==='DIESEL'&&!v.vehicle_discontinued);
@@ -263,7 +282,7 @@ export default function FuelIssueScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     setSplits([{key:'',litres:''}]);
     setIssueMode('WORK');
-  }, [vehicleId, vehicles]);
+  }, [vehicleId, vehicles, outgrowerTracecodeId]);
 
   const saveFuelIssue = async () => {
     const qty = Number(String(litres).replace(/,/g, '').trim());
@@ -288,7 +307,11 @@ export default function FuelIssueScreen() {
     }
 
     if(selected.fuel_type!=='DIESEL'){Alert.alert('Diesel equipment required','Reselect diesel equipment.');return;}
-    if(selected.is_other&&!notes.trim()){Alert.alert('Description required','Describe the Other diesel use in Notes.');return;}
+    if (isOutgrowerIssue && (!selectedOutgrower || !otherVehicle || Number(vehicleId) !== Number(otherVehicle.vehicle_id))) {
+      Alert.alert('Outgrower selection required', 'Select a valid outgrower under Other.');
+      return;
+    }
+    if(selected.is_other&&!isOutgrowerIssue&&!notes.trim()){Alert.alert('Description required','Describe the Other diesel use in Notes.');return;}
     if (selected.has_meter) {
       if (!meterReading.trim()) {
         Alert.alert(
@@ -364,7 +387,8 @@ export default function FuelIssueScreen() {
       ? await supabase.from('fuel_issue').insert({
           fuel_issue_date:todayISO,vehicle_id:vehicleId,fuel_issued:qty,
           meter_reading:selected.has_meter?meterValue:null,
-          notes:'[UNPLANNED] '+notes.trim(),
+          outgrower_tracecode_id:isOutgrowerIssue?outgrowerTracecodeId:null,
+          notes:isOutgrowerIssue?(notes.trim()||null):'[UNPLANNED] '+notes.trim(),
         })
       : await supabase.rpc('create_planned_fuel_issue',{
           p_date:todayISO,p_vehicle_id:vehicleId,p_litres:qty,
@@ -416,6 +440,7 @@ export default function FuelIssueScreen() {
             <Pressable key={t.vehicle_type_id??'all'} disabled={saving} onPress={()=>{
               const next=t.vehicle_type_id==null?null:Number(t.vehicle_type_id);
               setTypeFilter(next);
+              setOutgrowerTracecodeId(null);
               const match=vehicles.filter(v=>next===null||Number(v.vehicle_type_id)===next);
               if(!match.some(v=>Number(v.vehicle_id)===Number(vehicleId)))
                 setVehicleId(match.length?Number(match[0].vehicle_id):null);
@@ -429,26 +454,53 @@ export default function FuelIssueScreen() {
         ) : (
           <View style={styles.pickerBox}>
             <Picker
-              selectedValue={vehicleId}
-              onValueChange={(val) => setVehicleId(val == null ? null : Number(val))}
+              selectedValue={isOutgrowerIssue ? `outgrower:${outgrowerTracecodeId}` : vehicleId === null ? '' : `vehicle:${vehicleId}`}
+              onValueChange={(rawValue) => {
+                const value = String(rawValue ?? '');
+                if (value.startsWith('outgrower:')) {
+                  const traceId = Number(value.slice('outgrower:'.length));
+                  setOutgrowerTracecodeId(Number.isFinite(traceId) ? traceId : null);
+                  setVehicleId(otherVehicle?.vehicle_id ?? null);
+                  return;
+                }
+                setOutgrowerTracecodeId(null);
+                const vehicleValue = value.startsWith('vehicle:') ? value.slice('vehicle:'.length) : '';
+                setVehicleId(vehicleValue ? Number(vehicleValue) : null);
+              }}
               enabled={!saving}
             >
-              <Picker.Item label="Select vehicle..." value={null} />
+              <Picker.Item label="Select vehicle..." value="" />
               {visibleVehicles.map((v) => (
                 <Picker.Item
-                  key={v.vehicle_id}
+                  key={`vehicle:${v.vehicle_id}`}
                   label={v.vehicle_name}
-                  value={v.vehicle_id}
+                  value={`vehicle:${v.vehicle_id}`}
                 />
               ))}
+              {typeFilter === otherTypeId && otherVehicle && outgrowerTracecodes.length > 0 ? (
+                <>
+                  <Picker.Item label="Outgrowers" value="outgrower-heading" enabled={false} />
+                  {outgrowerTracecodes.map((trace) => (
+                    <Picker.Item
+                      key={`outgrower:${trace.tracecode_id}`}
+                      label={trace.tracecode_name}
+                      value={`outgrower:${trace.tracecode_id}`}
+                    />
+                  ))}
+                </>
+              ) : null}
             </Picker>
           </View>
         )}
       </ThemedView>
 
       <ThemedView style={styles.card}>
-        <ThemedText type="subtitle">{planEligible ? 'Planned Job Allocation' : 'Unplanned Fuel Issue'}</ThemedText>
-        <ThemedText style={styles.small}>Vehicle check: {selectedVehicle?.vehicle_name ?? 'No vehicle matched'} • Type {String(selectedVehicle?.vehicle_type_id ?? 'missing')} • Class {String(selectedVehicle?.tractor_class_id ?? 'missing')} • {planEligible ? 'PLANNED ELIGIBLE' : 'UNPLANNED ONLY'}</ThemedText>
+        <ThemedText type="subtitle">{isOutgrowerIssue ? 'Outgrower Fuel Issue' : planEligible ? 'Planned Job Allocation' : 'Unplanned Fuel Issue'}</ThemedText>
+        {isOutgrowerIssue ? (
+          <ThemedText style={styles.small}>Direct issue to {selectedOutgrower?.tracecode_name}. It will appear under its own monthly category.</ThemedText>
+        ) : (
+          <ThemedText style={styles.small}>Vehicle check: {selectedVehicle?.vehicle_name ?? 'No vehicle matched'} • Type {String(selectedVehicle?.vehicle_type_id ?? 'missing')} • Class {String(selectedVehicle?.tractor_class_id ?? 'missing')} • {planEligible ? 'PLANNED ELIGIBLE' : 'UNPLANNED ONLY'}</ThemedText>
+        )}
         {planEligible ? <ThemedText style={styles.small}>Select jobs from weekly planning. Fuel may be divided across multiple jobs.</ThemedText> : null}
         {planEligible ? (
           <Pressable style={styles.secondaryBtn} disabled={saving} onPress={()=>setUnplanned(x=>!x)}>
@@ -508,7 +560,7 @@ export default function FuelIssueScreen() {
             <ThemedText style={styles.small}>Allocated to planned jobs: {splitTotal.toFixed(1)} L</ThemedText>
             <Pressable onPress={loadPlannedJobs} disabled={saving}><ThemedText style={styles.small}>Refresh planned jobs</ThemedText></Pressable>
           </View>
-        ):<ThemedText style={styles.small}>This issue will be flagged as unplanned and can be allocated later.</ThemedText>}
+        ):<ThemedText style={styles.small}>{isOutgrowerIssue ? 'This issue will be recorded against the selected outgrower trace code.' : 'This issue will be flagged as unplanned and can be allocated later.'}</ThemedText>}
       </ThemedView>
 
       <ThemedView style={styles.card}>
@@ -564,7 +616,7 @@ export default function FuelIssueScreen() {
       ) : null}
 
       <ThemedView style={styles.card}>
-        <ThemedText type="subtitle">{selectedVehicle?.is_other?'Other description (required)':'Notes (optional)'}</ThemedText>
+        <ThemedText type="subtitle">{selectedVehicle?.is_other&&!isOutgrowerIssue?'Other description (required)':'Notes (optional)'}</ThemedText>
         <TextInput
           style={styles.input}
           value={notes}
