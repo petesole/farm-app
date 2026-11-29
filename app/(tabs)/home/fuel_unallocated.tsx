@@ -25,7 +25,6 @@ type GenRow = {
   vehicle_name: string | null;
   vehicle_assignment_id: number | null;
 
-  consumption_lph: number | null;
   fuel_remaining: number;
   hours_remaining: number | null;
 };
@@ -98,7 +97,7 @@ export default function FuelUnallocatedScreen() {
 
     const genRes = await supabase
       .from('fuel_gen_balance_v')
-      .select('vehicle_id,vehicle_name,vehicle_assignment_id,consumption_lph,fuel_remaining,hours_remaining')
+      .select('vehicle_id,vehicle_name,vehicle_assignment_id,fuel_remaining,hours_remaining')
       .not('hours_remaining', 'is', null)
       .gt('hours_remaining', 0)
       .order('vehicle_name', { ascending: true })
