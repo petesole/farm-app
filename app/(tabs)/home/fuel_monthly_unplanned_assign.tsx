@@ -25,8 +25,9 @@ type Issue = {
 type Tracecode = {
   tracecode_id: number;
   tracecode_name: string;
-  crop_id: number;
+  crop_id: number | null;
   crop_name: string;
+  is_outgrower: boolean;
 };
 
 type VehicleJob = {
@@ -87,11 +88,20 @@ export default function AssignUnplannedFuelScreen() {
       if (!active) return;
 
       const date = issueRes.data.fuel_issue_date;
-      const [traceRes, jobsRes] = await Promise.all([
+      const [traceRes, outgrowerRes, jobsRes] = await Promise.all([
         supabase
           .from("tracecode")
           .select("tracecode_id,tracecode_name,crop_id,crop:crop_id(crop_id,crop_name),start_date,end_date")
           .not("crop_id", "is", null)
+          .lte("start_date", date)
+          .or(`end_date.is.null,end_date.gte.${date}`)
+          .order("tracecode_name", { ascending: true })
+          .limit(3000),
+        supabase
+          .from("tracecode")
+          .select("tracecode_id,tracecode_name,start_date,end_date")
+          .is("crop_id", null)
+          .ilike("tracecode_name", "OUT%")
           .lte("start_date", date)
           .or(`end_date.is.null,end_date.gte.${date}`)
           .order("tracecode_name", { ascending: true })
@@ -105,8 +115,8 @@ export default function AssignUnplannedFuelScreen() {
       ]);
       if (!active) return;
 
-      if (traceRes.error || jobsRes.error) {
-        setError(traceRes.error?.message ?? jobsRes.error?.message ?? "Could not load assignment choices.");
+      if (traceRes.error || outgrowerRes.error || jobsRes.error) {
+        setError(traceRes.error?.message ?? outgrowerRes.error?.message ?? jobsRes.error?.message ?? "Could not load assignment choices.");
         setLoading(false);
         return;
       }
@@ -116,6 +126,14 @@ export default function AssignUnplannedFuelScreen() {
         tracecode_name: row.tracecode_name,
         crop_id: Number(row.crop_id),
         crop_name: row.crop?.crop_name ?? "Crop",
+        is_outgrower: false,
+      }));
+      const outgrowerRows: Tracecode[] = (outgrowerRes.data ?? []).map((row: any) => ({
+        tracecode_id: Number(row.tracecode_id),
+        tracecode_name: row.tracecode_name,
+        crop_id: null,
+        crop_name: "Outgrower",
+        is_outgrower: true,
       }));
       const jobRows: VehicleJob[] = (jobsRes.data ?? []).map((row: any) => ({
         vehicle_job_id: Number(row.vehicle_job_id),
@@ -130,7 +148,7 @@ export default function AssignUnplannedFuelScreen() {
         vehicle_name: vehicleRes.data?.vehicle_name ?? "Other",
         notes: issueRes.data.notes,
       });
-      setTracecodes(traceRows);
+      setTracecodes([...traceRows, ...outgrowerRows]);
       setJobs(jobRows);
       setLoading(false);
     };
@@ -148,17 +166,28 @@ export default function AssignUnplannedFuelScreen() {
       Alert.alert("Not authorised", "Only Admin can assign unplanned trips.");
       return;
     }
-    if (!tracecodeId || !vehicleJobId) {
-      Alert.alert("Choose both fields", "Select a Trace Code and Vehicle Job before saving.");
+    if (!tracecodeId || (!selectedTrace?.is_outgrower && !vehicleJobId)) {
+      Alert.alert(
+        "Assignment required",
+        selectedTrace?.is_outgrower
+          ? "Select an outgrower Trace Code before saving."
+          : "Select both a Trace Code and Vehicle Job before saving."
+      );
       return;
     }
 
     setSaving(true);
-    const { error: saveError } = await supabase.rpc("admin_assign_unplanned_fuel_issue", {
-      p_fuel_issue_id: fuelIssueId,
-      p_tracecode_id: tracecodeId,
-      p_vehicle_job_id: vehicleJobId,
-    });
+    const assignment = selectedTrace?.is_outgrower
+      ? await supabase.rpc("admin_assign_unplanned_fuel_to_outgrower", {
+          p_fuel_issue_id: fuelIssueId,
+          p_outgrower_tracecode_id: tracecodeId,
+        })
+      : await supabase.rpc("admin_assign_unplanned_fuel_issue", {
+          p_fuel_issue_id: fuelIssueId,
+          p_tracecode_id: tracecodeId,
+          p_vehicle_job_id: vehicleJobId,
+        });
+    const saveError = assignment.error;
     setSaving(false);
 
     if (saveError) {
@@ -232,41 +261,51 @@ export default function AssignUnplannedFuelScreen() {
             {tracecodes.map((trace) => (
               <Picker.Item
                 key={trace.tracecode_id}
-                label={`${trace.crop_name} · ${trace.tracecode_name}`}
+                label={trace.is_outgrower ? `Outgrower · ${trace.tracecode_name}` : `${trace.crop_name} · ${trace.tracecode_name}`}
                 value={trace.tracecode_id}
               />
             ))}
           </Picker>
         </View>
 
-        <ThemedText type="subtitle">Vehicle Job</ThemedText>
-        <View style={styles.pickerBox}>
-          <Picker
-            selectedValue={vehicleJobId}
-            onValueChange={(value) => setVehicleJobId(value == null ? null : Number(value))}
-            enabled={!saving && !!selectedTrace}
-          >
-            <Picker.Item label={selectedTrace ? "Choose Vehicle Job…" : "Choose a Trace Code first"} value={null} />
-            {eligibleJobs.map((job) => (
-              <Picker.Item
-                key={job.vehicle_job_id}
-                label={job.vehicle_job_name}
-                value={job.vehicle_job_id}
-              />
-            ))}
-          </Picker>
-        </View>
+        {selectedTrace?.is_outgrower ? (
+          <ThemedText style={styles.small}>
+            This is a direct issue to {selectedTrace.tracecode_name}; no Vehicle Job is required.
+          </ThemedText>
+        ) : (
+          <>
+            <ThemedText type="subtitle">Vehicle Job</ThemedText>
+            <View style={styles.pickerBox}>
+              <Picker
+                selectedValue={vehicleJobId}
+                onValueChange={(value) => setVehicleJobId(value == null ? null : Number(value))}
+                enabled={!saving && !!selectedTrace}
+              >
+                <Picker.Item label={selectedTrace ? "Choose Vehicle Job…" : "Choose a Trace Code first"} value={null} />
+                {eligibleJobs.map((job) => (
+                  <Picker.Item
+                    key={job.vehicle_job_id}
+                    label={job.vehicle_job_name}
+                    value={job.vehicle_job_id}
+                  />
+                ))}
+              </Picker>
+            </View>
+          </>
+        )}
 
-        {selectedTrace && eligibleJobs.length === 0 && (
+        {selectedTrace && !selectedTrace.is_outgrower && eligibleJobs.length === 0 && (
           <ThemedText style={styles.error}>No active Vehicle Jobs match this crop.</ThemedText>
         )}
 
         <Pressable
-          style={[styles.button, (saving || !tracecodeId || !vehicleJobId) && styles.buttonDisabled]}
+          style={[styles.button, (saving || !tracecodeId || (!selectedTrace?.is_outgrower && !vehicleJobId)) && styles.buttonDisabled]}
           onPress={save}
-          disabled={saving || !tracecodeId || !vehicleJobId}
+          disabled={saving || !tracecodeId || (!selectedTrace?.is_outgrower && !vehicleJobId)}
         >
-          <ThemedText style={styles.buttonText}>{saving ? "Saving…" : "Save Assignment"}</ThemedText>
+          <ThemedText style={styles.buttonText}>
+            {saving ? "Saving…" : selectedTrace?.is_outgrower ? `Assign to ${selectedTrace.tracecode_name}` : "Save Assignment"}
+          </ThemedText>
         </Pressable>
         <Pressable style={styles.secondaryButton} onPress={() => router.back()} disabled={saving}>
           <ThemedText style={styles.buttonText}>Cancel</ThemedText>
