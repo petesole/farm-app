@@ -145,6 +145,28 @@ export default function FuelGenUsageScreen() {
   },[vehicleId,todayISO]);
 
   useEffect(()=>{ load(); },[load]);
+  useEffect(()=>{
+    const startISO=dmyToISO(startDate),endISO=dmyToISO(endDate);
+    if (!startISO||!endISO||endISO<startISO) { setTraceOptions([]); setSelectedTraceIds([]); return; }
+    let cancelled=false;
+    (async()=>{
+      const {data,error:traceError}=await supabase.from("tracecode")
+        .select("tracecode_id,tracecode_name,crop_id,start_date,end_date,crop:crop_id(crop_name)")
+        .not("crop_id","is",null).lte("start_date",startISO)
+        .or("end_date.is.null,end_date.gte."+endISO)
+        .order("tracecode_name",{ascending:true}).limit(3000);
+      if (cancelled) return;
+      if (traceError) { setError(traceError.message); setTraceOptions([]); return; }
+      const options:Trace[]=(data||[]).map((row:any)=>{
+        const crop=Array.isArray(row.crop)?row.crop[0]:row.crop;
+        return {tracecode_id:Number(row.tracecode_id),tracecode_name:row.tracecode_name,crop_id:row.crop_id==null?null:Number(row.crop_id),crop_name:crop?.crop_name||"Crop"};
+      });
+      setTraceOptions(options);
+      const allowed=new Set(options.map(option=>option.tracecode_id));
+      setSelectedTraceIds(previous=>previous.filter(id=>allowed.has(id)));
+    })();
+    return ()=>{ cancelled=true; };
+  },[startDate,endDate]);
   useEffect(()=>{ if (!loading && ledger.length) historyRef.current?.scrollToEnd({animated:false}); },[loading,ledger]);
 
   const totalMinutes = useMemo(()=>{
