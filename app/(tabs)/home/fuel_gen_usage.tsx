@@ -11,7 +11,7 @@ function toISODate(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
 function isoToDMY(iso: string) {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(iso || "")) return iso || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
   const [y,m,d] = iso.split("-");
   return `${d}/${m}/${y}`;
 }
@@ -19,12 +19,12 @@ function dmyToISO(value: string) {
   const parts = value.trim().split("/");
   if (parts.length !== 3) return null;
   const [dd,mm,yyyy] = parts;
-  if (!/^\\d{1,2}$/.test(dd) || !/^\\d{1,2}$/.test(mm) || !/^\\d{4}$/.test(yyyy)) return null;
+  if (!/^\d{1,2}$/.test(dd) || !/^\d{1,2}$/.test(mm) || !/^\d{4}$/.test(yyyy)) return null;
   const iso = `${yyyy}-${mm.padStart(2,"0")}-${dd.padStart(2,"0")}`;
   const date = new Date(`${iso}T00:00:00Z`);
   return Number.isNaN(date.getTime()) || date.toISOString().slice(0,10) !== iso ? null : iso;
 }
-function validTime(value: string) { return /^([01]\\d|2[0-3]):[0-5]\\d$/.test(value.trim()); }
+function validTime(value: string) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim()); }
 function timestampMs(iso: string, time: string) {
   const [y,m,d] = iso.split("-").map(Number);
   const [h,min] = time.split(":").map(Number);
@@ -190,7 +190,8 @@ export default function FuelGenUsageScreen() {
     if (!validTime(startTime)||!validTime(endTime)) { Alert.alert("Check times","Enter both times as HH:MM (24-hour)."); return; }
     if (totalMinutes==null||totalMinutes<=0) { Alert.alert("Invalid time range","End date and time must be after start date and time."); return; }
     const now=new Date();
-    if (startISO>todayISO || endISO>todayISO || timestampMs(endISO,endTime)>now.getTime()) {
+    const nowTime=`${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`;
+    if (startISO>todayISO || endISO>todayISO || (endISO===todayISO && endTime>nowTime)) {
       Alert.alert("Future date or time","Generator usage cannot end in the future."); return;
     }
     const latestDate=ledger.filter(x=>x.kind==="usage").reduce((v,row)=>row.date>v?row.date:v,"");
