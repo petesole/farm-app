@@ -1,4 +1,3 @@
-import { zimTodayISO } from "@/lib/zimDate";
 import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
 // app/(tabs)/fuel_gen_allocation.tsx
 import { Picker } from '@react-native-picker/picker';
@@ -61,8 +60,8 @@ export default function FuelGenAllocationScreen() {
         .from('tracecode')
         .select('tracecode_id,tracecode_name,crop_id,start_date,end_date')
         .eq('crop_id', cropId)
-        .lte('start_date', zimTodayISO())
-        .or('end_date.is.null,end_date.gte.' + zimTodayISO())
+        .lte('start_date', generatorDate)
+        .or('end_date.is.null,end_date.gte.' + generatorDate)
         .order('tracecode_name', { ascending: true })
         .limit(3000);
 
@@ -76,7 +75,7 @@ export default function FuelGenAllocationScreen() {
 
       setTraceCache((prev) => ({ ...prev, [cropId]: rows }));
     },
-    [traceCache]
+    [traceCache, generatorDate]
   );
 
   const load = useCallback(async () => {
@@ -108,12 +107,12 @@ export default function FuelGenAllocationScreen() {
 
     if (!v.error) setVehicleName(v.data?.vehicle_name ?? null);
 
-    // Only crops that have ACTIVE tracecodes (start_date not null AND end_date is null)
+    // Include crops with tracecodes open on the selected generator usage date.
     const tc = await supabase
       .from('tracecode')
       .select('crop_id, crop:crop_id (crop_id, crop_name)')
-      .lte('start_date', zimTodayISO())
-        .or('end_date.is.null,end_date.gte.' + zimTodayISO())
+      .lte('start_date', generatorDate)
+        .or('end_date.is.null,end_date.gte.' + generatorDate)
       .not('crop_id', 'is', null)
       .limit(5000);
 
@@ -242,7 +241,7 @@ export default function FuelGenAllocationScreen() {
       <ThemedView style={styles.card}>
         <ThemedText type="subtitle">Tracecodes</ThemedText>
         <ThemedText style={styles.small}>
-          Crop → Tracecode (active). Selected tracecodes won’t appear again.
+          Crop → Tracecode (open on the selected generator date). Selected tracecodes won’t appear again.
         </ThemedText>
 
         {drafts.map((d, idx) => {
@@ -274,7 +273,7 @@ export default function FuelGenAllocationScreen() {
                 </Picker>
               </View>
 
-              <ThemedText style={styles.small}>Tracecode (active)</ThemedText>
+              <ThemedText style={styles.small}>Tracecode (open on usage date)</ThemedText>
               <View style={styles.pickerBox}>
                 <Picker
                   selectedValue={d.tracecode_id}
