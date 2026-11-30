@@ -19,11 +19,16 @@ export default function TabsLayout() {
 
   useEffect(() => {
     let alive = true;
+
     async function checkAuth() {
       try {
+        // A cached UI role is not proof of authentication.
         const { data: session, error: userError } = await supabase.auth.getUser();
         if (!alive) return;
-        if (userError || !session.user) { setLoggedIn(false); return; }
+        if (userError || !session.user) {
+          setLoggedIn(false);
+          return;
+        }
         const { data: roles, error: rolesError } = await supabase.rpc("my_farm_app_roles");
         if (!alive) return;
         const assigned = !rolesError && Array.isArray(roles) ? roles.map((r: string) => String(r).trim().toLowerCase()) : [];
@@ -31,28 +36,61 @@ export default function TabsLayout() {
         const fuelAccess = admin || assigned.includes('manager') || assigned.includes('fuel');
         const labourAccess = admin || assigned.includes('manager') || assigned.includes('labour');
         const irrigationAccess = admin || assigned.includes('irrigation');
-        let stockAccess=false, buyingAccess=false, workshopAccess=false, driverAccess=false;
+        let stockAccess=false;
+        let buyingAccess=false;
+        let workshopAccess=false;
+        let driverAccess=false;
         try {
           const access=(await stockRequest("?stock_access=1")).access;
-          stockAccess=!!access?.is_stock; buyingAccess=!!access?.is_buyer; workshopAccess=!!access?.is_workshop; driverAccess=!!access?.is_driver;
+          stockAccess=!!access?.is_stock;
+          buyingAccess=!!access?.is_buyer;
+          workshopAccess=!!access?.is_workshop;
+          driverAccess=!!access?.is_driver;
         } catch { /* Existing assigned modules retain access. */ }
         if(!alive)return;
-        setCanStock(stockAccess); setCanBuy(buyingAccess); setCanWorkshop(workshopAccess); setCanDrive(driverAccess);
-        setIsAdmin(admin); setCanFuel(fuelAccess); setCanLabour(labourAccess); setCanIrrigation(irrigationAccess);
+        setCanStock(stockAccess);
+        setCanBuy(buyingAccess);
+        setCanWorkshop(workshopAccess);
+        setCanDrive(driverAccess);
+        setIsAdmin(admin);
+        setCanFuel(fuelAccess);
+        setCanLabour(labourAccess);
+        setCanIrrigation(irrigationAccess);
         setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || buyingAccess || workshopAccess || driverAccess);
       } catch {
         if (!alive) return;
         setLoggedIn(false);
-      } finally { if (alive) setReady(true); }
+      } finally {
+        if (alive) setReady(true);
+      }
     }
+
     checkAuth();
-    return () => { alive = false; };
+
+    return () => {
+      alive = false;
+    };
   }, []);
 
-  if (!ready) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator /></View>;
-  if (!loggedIn) return <Redirect href="/login" />;
-  if (canIrrigation && !isAdmin && !canFuel && !canLabour && !canStock && !canBuy && !canDrive && !canWorkshop && pathname !== "/irrigation_main_dashboard" && !pathname.startsWith("/home/irrigation/")) return <Redirect href="/irrigation_main_dashboard" />;
-  if (canLabour && !isAdmin && !canFuel && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/labour") return <Redirect href="/labour" />;
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+
+  if (!loggedIn) {
+    return <Redirect href="/login" />;
+  }
+
+  if (canIrrigation && !isAdmin && !canFuel && !canLabour && !canStock && !canBuy && !canDrive && !canWorkshop && pathname !== "/irrigation_main_dashboard" && !pathname.startsWith("/home/irrigation/")) {
+    return <Redirect href="/irrigation_main_dashboard" />;
+  }
+
+  if (canLabour && !isAdmin && !canFuel && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/labour") {
+    return <Redirect href="/labour" />;
+  }
 
   return (
     <Tabs initialRouteName={isAdmin ? "main-dashboard" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-dashboard"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
@@ -62,7 +100,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="vehicle-management" options={{ href: null }} />
       <Tabs.Screen name="vehicle-detail" options={{ href: null }} />
       <Tabs.Screen name="vehicle-types" options={{ href: null }} />
-      <Tabs.Screen name="vehicle-type-edit" options={{ href: null }} />\n      <Tabs.Screen name="vehicle-job-management" options={{ href: null }} />\n      <Tabs.Screen name="vehicle-job-detail" options={{ href: null }} />
+      <Tabs.Screen name="vehicle-type-edit" options={{ href: null }} />
       <Tabs.Screen name="vehicle-job-management" options={{ href: null }} />
       <Tabs.Screen name="vehicle-job-detail" options={{ href: null }} />
       <Tabs.Screen name="fields-control" options={{ href: null }} />
@@ -81,7 +119,10 @@ export default function TabsLayout() {
       <Tabs.Screen name="labour" options={{ title: "Labour", href: canLabour && !isAdmin ? "/labour" : null }} />
       <Tabs.Screen name="cashbook" options={{ href: null }} />
       <Tabs.Screen name="outstanding-issues" options={{ href: null }} />
-      <Tabs.Screen name="irrigation_main_dashboard" options={{ href: canIrrigation && !isAdmin ? "/irrigation_main_dashboard" : null }} />
+      <Tabs.Screen
+        name="irrigation_main_dashboard"
+        options={{ href: canIrrigation && !isAdmin ? "/irrigation_main_dashboard" : null }}
+      />
       <Tabs.Screen name="scouting" options={{ href: null }} />
     </Tabs>
   );
