@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
   statusText: { color: C.text, fontSize: 12, marginBottom: 2 },
   edit: { borderWidth: 1, borderColor: C.border, borderRadius: R.sm, paddingHorizontal: S.md, paddingVertical: S.sm },
   editText: { color: C.primary, fontWeight: "700" },
-  count: { color: C.muted, marginVertical: S.md },
-  empty: { color: C.muted, marginTop: S.lg },
+  count: { color: C.textSecondary, marginVertical: S.md },
+  empty: { color: C.textSecondary, marginTop: S.lg },
   error: { color: C.danger, marginTop: S.md },
 });

@@ -83,4 +83,4 @@ if(require.main===module)(async()=>{const db=await fixture();let passed=0;
  passed+=await require('./equipment-ui.cjs').testEquipmentUI(db,admin,fuel);
  console.log(passed+' equipment/fuel checks passed');
  }finally{await db.close()}
-})().catch(e=>{console.error(e.message);process.exit(1)});
+})().catch(e=>{console.error(e.stack||e.message);process.exit(1)});
