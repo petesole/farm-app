@@ -13,10 +13,7 @@ async function getStoreKey(){const {data}=await supabase.auth.getSession();retur
 export async function resolveJobsAppAccess():Promise<{allowed:boolean;admin:boolean;serverVerified:boolean}>{
  const {data,error}=await supabase.auth.getSession(),userId=data?.session?.user?.id;
  if(error||!userId)return {allowed:false,admin:false,serverVerified:false};
- const Network=await import("expo-network");
- const network=await Network.getNetworkStateAsync();
- if(network.isConnected!==false){
-  try{
+ try{
    const [{data:access,error:accessError},{data:roles,error:roleError}]=await Promise.all([
     supabase.rpc("jobs_app_can_access"),supabase.rpc("my_farm_app_roles")
    ]);
@@ -26,8 +23,7 @@ export async function resolveJobsAppAccess():Promise<{allowed:boolean;admin:bool
     await AsyncStorage.setItem(ACCESS_KEY,JSON.stringify({userId,allowed,admin}));
     return {allowed,admin,serverVerified:true};
    }
-  }catch{/* Use the last server-verified access only for local offline entry. */}
- }
+ }catch{/* Use the last server-verified access only for local offline entry. */}
  try{
   const raw=await AsyncStorage.getItem(ACCESS_KEY),cached=raw?JSON.parse(raw) as {userId?:string;allowed?:boolean}:null;
   if(cached?.userId===userId&&cached.allowed===true)return {allowed:true,admin:false,serverVerified:false};
