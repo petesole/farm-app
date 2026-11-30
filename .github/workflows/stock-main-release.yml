@@ -48,9 +48,16 @@ jobs:
       - run: node tests/stock-workflow/jobs-app.cjs
       - run: node tests/stock-workflow/run.cjs
       - run: node tests/stock-workflow/equipment-fuel.cjs
+        if: always()
       - run: node tests/stock-workflow/browser-deployment.cjs
+        if: always()
       - run: node tests/labour-reports.cjs
+        if: always()
       - run: node tests/labour-season-report.cjs
+        if: always()
       - run: node tests/irrigation-navigation.cjs
+        if: always()
       - run: npx tsc --noEmit
+        if: always()
       - run: npm run build:web
+        if: always()
