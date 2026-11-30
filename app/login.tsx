@@ -1,3 +1,4 @@
+import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { supabase } from "@/supabase";
@@ -7,7 +8,7 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
+  ScrollView,
   Pressable,
   StyleSheet,
   TextInput,
@@ -95,66 +96,58 @@ export default function LoginScreen() {
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <View style={styles.brand}>
-        <Image source={require("../assets/images/jspl_farm_logo.png")} resizeMode="contain" style={styles.logo} />
-        <ThemedText type="title">JSPL Farm Management</ThemedText>
-        <ThemedText style={styles.subheading}>John Sole (Private) Limited</ThemedText>
-      </View>
+    <ThemedView style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <JsplModuleHeader title="JSPL Farm Management" showVersion />
 
-      <View style={{ height: 14 }} />
+        <ThemedText style={styles.label}>{"Email"}</ThemedText>
+        <TextInput
+          value={username}
+          onChangeText={setUsername}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.input}
+          placeholder={"email@example.com"}
+        />
 
-      <ThemedText style={styles.label}>{"Email"}</ThemedText>
-      <TextInput
-        value={username}
-        onChangeText={setUsername}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-        placeholder={"email@example.com"}
-      />
+        <View style={{ height: 10 }} />
 
-      <View style={{ height: 10 }} />
+        <ThemedText style={styles.label}>Password</ThemedText>
+        <TextInput
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.input}
+          placeholder="password"
+        />
 
-      <ThemedText style={styles.label}>Password</ThemedText>
-      <TextInput
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-        placeholder="password"
-      />
+        <View style={{ height: 16 }} />
 
-      <View style={{ height: 16 }} />
+        <Pressable
+          disabled={!canSubmit}
+          onPress={onLogin}
+          style={[styles.btn, !canSubmit && { opacity: 0.5 }]}
+        >
+          {busy ? (
+            <ActivityIndicator />
+          ) : (
+            <ThemedText style={styles.btnText}>Sign In</ThemedText>
+          )}
+        </Pressable>
 
-      <Pressable
-        disabled={!canSubmit}
-        onPress={onLogin}
-        style={[styles.btn, !canSubmit && { opacity: 0.5 }]}
-      >
-        {busy ? (
-          <ActivityIndicator />
-        ) : (
-          <ThemedText style={styles.btnText}>Sign In</ThemedText>
-        )}
-      </Pressable>
-
-      {status ? <ThemedText style={styles.status}>{status}</ThemedText> : null}
+        {status ? <ThemedText style={styles.status}>{status}</ThemedText> : null}
+      </ScrollView>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
+    flexGrow: 1,
     padding: 20,
-    justifyContent: "center",
   },
-  brand: { alignItems: "center", marginBottom: 24 },
-  logo: { width: 116, height: 116, marginBottom: 14 },
-  subheading: { marginTop: 5, opacity: 0.7 },
   label: {
     opacity: 0.7,
     marginBottom: 6,
