@@ -15,25 +15,33 @@ export default function FuelIssueEdit(){
  const [date,setDate]=useState(today()),[issues,setIssues]=useState<Issue[]>([]),[vehicles,setVehicles]=useState<Vehicle[]>([]),[outgrowerTracecodes,setOutgrowerTracecodes]=useState<OutgrowerTrace[]>([]);
  const [editing,setEditing]=useState<Issue|null|undefined>(undefined),[vehicleId,setVehicleId]=useState<number|null>(null),[outgrowerTracecodeId,setOutgrowerTracecodeId]=useState<number|null>(null);
  const [litres,setLitres]=useState(""),[meter,setMeter]=useState(""),[notes,setNotes]=useState("");
- const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState("");
+ const [loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(""),[loadError,setLoadError]=useState(""),[notice,setNotice]=useState("");
  async function load(d:string){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){setError("Invalid date.");return;}
-  setLoading(true);setError("");setEditing(undefined);setDate(d);setDateInput(fuelDateDisplay(d));
+  setLoading(true);setError("");setLoadError("");setEditing(undefined);setDate(d);setDateInput(fuelDateDisplay(d));
   const [a,b,c]=await Promise.all([
    supabase.from("fuel_issue").select("fuel_issue_id,fuel_issue_date,vehicle_id,fuel_issued,meter_reading,notes,outgrower_tracecode_id").eq("fuel_issue_date",d).order("fuel_issue_id"),
    supabase.from("vehicle").select("vehicle_id,vehicle_name,has_meter,meter_type,fuel_type,is_other,vehicle_discontinued").order("vehicle_name"),
    supabase.from("tracecode").select("tracecode_id,tracecode_name,end_date").ilike("tracecode_name","out%").is("end_date",null).order("tracecode_name")
   ]);
-  if(a.error)setError(a.error.message);else setIssues((a.data??[]) as Issue[]);
-  if(b.error)setError(b.error.message);else setVehicles((b.data??[]) as Vehicle[]);
-  if(c.error)setError(c.error.message);else setOutgrowerTracecodes((c.data??[]) as OutgrowerTrace[]);
+  const loadFailure=a.error??b.error??c.error;
+  if(loadFailure){
+   setLoadError(loadFailure.message);
+   setError(loadFailure.message);
+   setIssues([]);
+   setLoading(false);
+   return;
+  }
+  setIssues((a.data??[]) as Issue[]);
+  setVehicles((b.data??[]) as Vehicle[]);
+  setOutgrowerTracecodes((c.data??[]) as OutgrowerTrace[]);
   setLoading(false);
  }
  useEffect(()=>{load(today());},[]);
  function findDate(){const iso=fuelDateISO(dateInput);if(!iso){setError("Enter a valid date, e.g. 5/12 or 05/12/2026.");return;}load(iso);}
  function choose(r:Issue|null){setEditing(r);setVehicleId(r?.vehicle_id??null);setOutgrowerTracecodeId(r?.outgrower_tracecode_id??null);setLitres(r?String(r.fuel_issued):"");setMeter(r?.meter_reading==null?"":String(r.meter_reading));setNotes(r?.notes??"");setError("");setNotice("");}
  async function save(){
-  if(editing===undefined)return;
+  if(editing===undefined||loadError)return;
   // Frontend safeguard only. Real permission enforcement must also be in RLS.
   const {data: identity,error: identityError}=await supabase.auth.getUser();
   if(identityError||!identity.user){setError("Please sign in again.");return;}
@@ -84,7 +92,7 @@ export default function FuelIssueEdit(){
   </View></View>
   {!!error&&<ThemedText style={{color:"red"}}>{error}</ThemedText>}
   {!!notice&&<ThemedText>{notice}</ThemedText>}
-  {loading?<ActivityIndicator/>:<View style={s.card}><ThemedText type="subtitle">Issues on {fuelDateDisplay(date)}</ThemedText>
+  {loading?<ActivityIndicator/>:loadError?<ThemedText style={{color:"red"}}>Could not load issues for {fuelDateDisplay(date)}. Correcting or adding is disabled until the issue list loads successfully.</ThemedText>:<View style={s.card}><ThemedText type="subtitle">Issues on {fuelDateDisplay(date)}</ThemedText>
    {issues.map(r=><Pressable key={r.fuel_issue_id} style={s.btn} onPress={()=>choose(r)}><ThemedText>#{r.fuel_issue_id} · {r.outgrower_tracecode_id?outgrowerTracecodes.find(t=>t.tracecode_id===r.outgrower_tracecode_id)?.tracecode_name??"Outgrower":vehicles.find(v=>v.vehicle_id===r.vehicle_id)?.vehicle_name??"Vehicle"} · {r.fuel_issued} L — Edit</ThemedText></Pressable>)}
    {!issues.length&&<ThemedText>No issues on this date.</ThemedText>}
    <Pressable style={s.btn} onPress={()=>choose(null)}><ThemedText>+ Add missing fuel issue</ThemedText></Pressable>
