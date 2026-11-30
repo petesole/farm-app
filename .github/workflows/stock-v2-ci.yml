@@ -22,11 +22,11 @@ jobs:
         run: npm ci --prefix tests/stock-workflow --no-audit --no-fund
       - name: Jobs App Supabase workflow integration tests
         run: node tests/stock-workflow/jobs-app.cjs
-      - name: ERP regression tests
-        run: npm test --prefix tests/stock-workflow
       - name: JSPL ERP screen and date regression tests
         run: node scripts/test-erp-ui-rules.cjs
       - name: Full ERP TypeScript check (all modules)
         run: npx tsc --noEmit
       - name: Expo Web Export
         run: npm run build:web
+      - name: ERP regression tests
+        run: npm test --prefix tests/stock-workflow
