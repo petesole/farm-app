@@ -30,12 +30,15 @@ const design = {jsplColors:{primaryDark:"#103D2B",surface:"#fff"},jsplSpacing:{s
 const application = {nativeApplicationVersion:"2.3.4",nativeBuildVersion:"27"};
 const updates = {isEnabled:true,channel:"production",isEmbeddedLaunch:true,updateId:"12345678-abcd-4000-9000-0123456789ab"};
 const constants = {executionEnvironment:"standalone"};
-const {ReleaseVersion} = loadComponent("components/jspl/ReleaseVersion.tsx",{
-  "react-native":rn, "expo-application":application, "expo-updates":updates,
+const {runningVersion:label} = loadComponent("components/jspl/running-version.native.ts",{
+  "expo-application":application, "expo-updates":updates,
   "expo-constants":{default:constants,ExecutionEnvironment:{StoreClient:"storeClient"}},
-  "../../app.json":{default:config},"../../constants/jspl-design":design,
+  "../../app.json":{default:config},
 });
-const label = () => ReleaseVersion().props.children;
+const {ReleaseVersion} = loadComponent("components/jspl/ReleaseVersion.tsx",{
+  "react-native":rn, "../../constants/jspl-design":design, "./running-version":{runningVersion:label},
+});
+assert.equal(ReleaseVersion().props.children,label());
 assert.equal(label(),"v2.3.4 · Build 27 · production · Original");
 updates.isEmbeddedLaunch=false;
 assert.equal(label(),"v2.3.4 · Build 27 · production · Update 12345678");
@@ -43,9 +46,8 @@ updates.channel="preview";
 assert(label().includes("preview"));
 application.nativeBuildVersion="28";
 assert(label().includes("Build 28"));
-rn.Platform.OS="web";
-assert.equal(label(),`v${config.expo.version} · Web`);
-rn.Platform.OS="android";
+const web = loadComponent("components/jspl/running-version.ts",{"../../app.json":{default:config}});
+assert.equal(web.runningVersion(),`v${config.expo.version} · Web`);
 constants.executionEnvironment="storeClient";
 assert.equal(label(),`v${config.expo.version} · Expo Go`);
 
