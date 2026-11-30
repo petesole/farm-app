@@ -89,7 +89,12 @@ export default function FuelUnallocatedScreen() {
       return;
     }
 
-    const issueRows: UnifiedRow[] = ((issuesRes.data ?? []) as UnallocIssueRow[]).map((r) => ({
+    const legacyRows = (issuesRes.data ?? []) as UnallocIssueRow[];
+    const identified = legacyRows.length
+      ? await supabase.rpc("tractor_programme_managed_issues", {p_issues: legacyRows.map(row=>row.fuel_issue_id)})
+      : null;
+    const programmeDraws = new Set<number>(identified?.data ?? []);
+    const issueRows: UnifiedRow[] = legacyRows.filter(row=>!programmeDraws.has(row.fuel_issue_id)).map((r) => ({
       kind: 'issue',
       key: `issue-${r.fuel_issue_id}`,
       fuel_issue_id: r.fuel_issue_id,

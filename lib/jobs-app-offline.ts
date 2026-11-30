@@ -2,9 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import {supabase} from "@/supabase";
 import { Platform } from "react-native";
 import {jobsConnectionAllowed,type PlannedJob,type ProgressEntry} from "@/lib/jobs-progress";
+import {weeklyTractorRows,type TractorWeek} from "@/lib/tractor-programme";
 
 export type QueuedProgress=ProgressEntry&{week:string;traceId:number;jobIdNumber:number;targetDap:number;sequence:number};
-export type JobsWeekData={jobs:PlannedJob[];progress:ProgressEntry[]};
+export type JobsWeekData={jobs:PlannedJob[];progress:ProgressEntry[];tractorSavings?:Record<string,number>};
 export type JobsStore={weeks:Record<string,JobsWeekData>;weekIndex:Array<{week:string;jobs:number;reports:number}>;pending:QueuedProgress[];lastSync:string|null};
 const KEY="jspl.jobs-app.v1";
 const ACCESS_KEY="jspl.jobs-app.access.v1";
@@ -79,9 +80,10 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
      notices.push("Progress is still queued. " + (error instanceof Error ? error.message : String(error)));
    }
   }
-  const [weekResult, indexResult] = await Promise.allSettled([
+  const [weekResult, indexResult,tractorResult] = await Promise.allSettled([
     supabase.rpc("jobs_app_week_data", {p_week_start:week}),
     supabase.rpc("jobs_app_week_index"),
+    supabase.rpc("tractor_programme_week",{p_week:week}),
   ]);
   if (weekResult.status === "rejected") throw weekResult.reason;
   if (weekResult.value.error) throw new Error(weekResult.value.error.message);
@@ -89,11 +91,31 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
   if (!Array.isArray(remote?.jobs) || !Array.isArray(remote.progress)) {
     throw new Error("The weekly plan could not be read. Please refresh.");
   }
+  if (tractorResult.status==="fulfilled" && !tractorResult.value.error) {
+    const tractor = tractorResult.value.data as TractorWeek|null;
+    const targets = new Map((tractor?.targets??[]).map(target=>[target.id,target]));
+    remote.tractorSavings = Object.fromEntries(weeklyTractorRows(tractor?.targets??[],tractor?.days??[])
+      .flatMap(row=>row.totalSaving===null ? [] : [[row.jobKey,row.totalSaving]]));
+    remote.jobs = remote.jobs.map(job=>{
+      const target=targets.get(job.id);
+      return target ? {...job,tractorProgramme:true,hectares:target.hectares,hours:target.hours,
+        fuelPlanned:target.workingLitres+target.travelLitres} : job;
+    });
+    const visible = new Set(remote.jobs.map(job=>job.id));
+    for (const day of tractor?.days??[]) {
+      if(!day.report || day.cancelled_at) continue;
+      for (const entry of day.report.lines) {
+        if(entry.actualHa<=0 || !visible.has(entry.id)) continue;
+        remote.progress.push({id:`tractor-${day.id}-${entry.id}`,jobId:entry.id,date:day.work_date,
+          hectares:entry.actualHa,note:day.report.note});
+      }
+    }
+  }
   const latest=await readJobsStore();
   latest.pending=latest.pending.filter(p=>!sentIds.has(p.id));
   const pendingForWeek=latest.pending.filter(p=>p.week===week);
   const confirmed = new Set(remote.progress.map(entry => entry.id));
-  latest.weeks[week] = {jobs:remote.jobs, progress:[...remote.progress, ...pendingForWeek.filter(entry => !confirmed.has(entry.id))]};
+  latest.weeks[week] = {...remote, progress:[...remote.progress, ...pendingForWeek.filter(entry => !confirmed.has(entry.id))]};
   if (indexResult.status === "fulfilled" && !indexResult.value.error && Array.isArray(indexResult.value.data)) {
     latest.weekIndex = indexResult.value.data;
   } else {

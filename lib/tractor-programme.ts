@@ -25,7 +25,7 @@ export function availableArea(target:number,completed:number,reserved:number){
 export const managementClassifications=["Planning inefficiency","Operational inefficiency","Mechanical issue","External factors","Management decision","Justified additional work"] as const;
 export function reconcileTractorFuel(opening:number,issued:number,closing:number,travelEstimate:number){
  const available=nonnegative(opening)+nonnegative(issued);
- const consumed=available-nonnegative(closing);
+ const consumed=Math.round((available-nonnegative(closing))*1000)/1000;
  if(consumed<0||nonnegative(travelEstimate)>consumed)throw new Error("Fuel balance requires reconciliation");
  return {available,consumed,workingEstimated:consumed-travelEstimate,travelEstimated:travelEstimate,closing};
 }
@@ -35,4 +35,134 @@ export function achievedWork(lines:{job:TractorJob;actualHa:number}[]){
   const fraction=actualHa/job.hectares;
   return {hectares:s.hectares+actualHa,hours:s.hours+job.hours*fraction,workingBudget:s.workingBudget+job.workingLitres*fraction};
  },{hectares:0,hours:0,workingBudget:0});
+}
+
+export type TractorVehicle = {
+  vehicle_id: number; vehicle_name: string; tractor_class_id: number;
+  has_meter: boolean; opening: number | null; openDay: number | null; enrolled: boolean;
+};
+export type TractorPoolJob = {
+  id: string; crop: string; trace: string; job: string; hours: number; hectares: number;
+  available: number; tractor_class_id: number; working_litres: number; trip_litres: number;
+};
+export type TractorDayLine = TractorJob & {
+  crop: string; trace: string; job: string; plannedHa: number; trips: number;
+};
+export type TractorActual = {
+  id: string; actualHa: number; actualTrips: number; location: string;
+  workingUsed?:number; travelUsed?:number; additionalJob?:TractorDayLine|null;
+};
+export type TractorReport = {
+  id: number; lines: TractorActual[]; closing: number; travel: number; actual_hours: number;
+  note: string; classification: string | null;
+};
+export type TractorDay = {
+  id: number; vehicle_id: number; vehicle_name: string; work_date: string; lines: TractorDayLine[];
+  working_requested: number; travel_requested: number; opening: number; issued: number;
+  cancelled_at: string | null; cancellation_reason: string | null; report: TractorReport | null;
+};
+export type TractorWeeklyTarget = {
+  id:string; crop:string; trace:string; job:string; hectares:number; hours:number;
+  workingLitres:number; travelLitres:number; trips:number; legacyDone:number;
+};
+export type TractorWeek = {
+  targets: TractorWeeklyTarget[];
+  canWork: boolean; canIssue: boolean; canManage: boolean;
+  vehicles: TractorVehicle[]; jobs: TractorPoolJob[]; days: TractorDay[];
+};
+export type TractorClose = {
+  p_request: string; p_day: number; p_lines: TractorActual[]; p_closing: number;
+  p_travel: number; p_hours: number; p_note: string; p_classification: string | null;
+  p_previous_report: number | null;
+};
+
+export function remainingTractorDraw(day: TractorDay) {
+  return Math.max(0, Math.round((day.working_requested + day.travel_requested - day.opening - day.issued) * 1000) / 1000);
+}
+
+export function tractorReportRows(day: TractorDay) {
+  const report = day.report;
+  const balance = report && reconcileTractorFuel(day.opening, day.issued, report.closing, report.travel);
+  const allLines = [...day.lines, ...(report?.lines.flatMap(line=>line.additionalJob ? [line.additionalJob] : []) ?? [])];
+  const achieved = allLines.map(line => {
+    const actual = report?.lines.find(entry => entry.id === line.id);
+    const work = achievedWork([{job:line, actualHa:actual?.actualHa ?? 0}]);
+    return {line, actual, work, earnedTravel:line.tripLitres * Math.min(line.trips,actual?.actualTrips ?? 0)};
+  });
+  const earnedWorkTotal = achieved.reduce((sum, row) => sum + row.work.workingBudget, 0);
+  const earnedTravelTotal = achieved.reduce((sum, row) => sum + row.earnedTravel, 0);
+  const achievedHoursTotal = achieved.reduce((sum, row) => sum + row.work.hours, 0);
+  return achieved.map(({line, actual, work, earnedTravel}, index) => {
+    const workingUsed = actual?.workingUsed ?? (balance ? balance.workingEstimated * (earnedWorkTotal ? work.workingBudget / earnedWorkTotal : Number(index === 0)) : null);
+    const travelUsed = actual?.travelUsed ?? (balance ? balance.travelEstimated * (earnedTravelTotal ? earnedTravel / earnedTravelTotal : Number(index === 0)) : null);
+    const hoursUsed = report ? report.actual_hours * (achievedHoursTotal ? work.hours / achievedHoursTotal : Number(index === 0)) : null;
+    const planned = achievedWork([{job:line, actualHa:line.plannedHa}]);
+    return {
+      jobKey:line.id,date: day.work_date, tractor: day.vehicle_name, crop: line.crop, trace: line.trace, job: line.job,
+      status: day.cancelled_at ? "Cancelled" : report ? "Reported" : "Open",
+      plannedHa: planned.hectares, doneHa: work.hectares, remainingHa: Math.max(0, planned.hectares - work.hectares),
+      plannedHours: planned.hours, earnedHours: work.hours, hoursUsed,
+      plannedWork: planned.workingBudget, earnedWork: work.workingBudget, workingUsed,
+      plannedTravel: line.tripLitres * line.trips, earnedTravel, travelUsed,
+      plannedTrips:line.trips,actualTrips:actual?.actualTrips??0,
+      workingSaving: workingUsed === null ? null : work.workingBudget - workingUsed,
+      travelSaving: travelUsed === null ? null : earnedTravel - travelUsed,
+      totalSaving: workingUsed === null || travelUsed === null ? null : work.workingBudget + earnedTravel - workingUsed - travelUsed,
+      classification: report?.classification ?? "", location: actual?.location ?? "", note: report?.note ?? day.cancellation_reason ?? "",
+    };
+  });
+}
+
+export function weeklyTractorRows(targets:TractorWeeklyTarget[], days:TractorDay[]) {
+  const byJob = new Map<string,ReturnType<typeof tractorReportRows>>();
+  for (const row of days.filter(day=>!day.cancelled_at).flatMap(tractorReportRows)) {
+    const existing=byJob.get(row.jobKey);
+    if(existing) existing.push(row);
+    else byJob.set(row.jobKey,[row]);
+  }
+  return targets.map(target=>{
+    const rows=byJob.get(target.id)??[];
+    const reported=rows.filter(row=>row.status==="Reported");
+    const sum=(key:"doneHa"|"hoursUsed"|"workingUsed"|"travelUsed"|"actualTrips")=>
+      reported.reduce((total,row)=>total+(row[key]??0),0);
+    const doneHa=sum("doneHa")+target.legacyDone;
+    const reconciledFraction=Math.min(1,sum("doneHa")/target.hectares);
+    const earnedWork=target.workingLitres*reconciledFraction;
+    const earnedTravel=target.travelLitres*reconciledFraction;
+    const workingUsed=reported.length ? sum("workingUsed") : null;
+    const travelUsed=reported.length ? sum("travelUsed") : null;
+    const distinct=(key:"tractor"|"classification"|"location"|"note")=>
+      [...new Set(rows.map(row=>row[key]).filter(Boolean))].join(", ");
+    return {
+      jobKey:target.id,date:"",tractor:distinct("tractor"),crop:target.crop,trace:target.trace,job:target.job,
+      status:doneHa>=target.hectares ? "Completed" : doneHa>0 ? "Partial" : "Outstanding",
+      plannedHa:target.hectares,doneHa,remainingHa:Math.max(0,target.hectares-doneHa),
+      plannedHours:target.hours,earnedHours:target.hours*Math.min(1,doneHa/target.hectares),
+      hoursUsed:reported.length ? sum("hoursUsed") : null,
+      plannedWork:target.workingLitres,earnedWork,workingUsed,plannedTravel:target.travelLitres,earnedTravel,travelUsed,
+      plannedTrips:target.trips,actualTrips:sum("actualTrips"),
+      workingSaving:workingUsed===null ? null : earnedWork-workingUsed,
+      travelSaving:travelUsed===null ? null : earnedTravel-travelUsed,
+      totalSaving:workingUsed===null || travelUsed===null ? null : earnedWork+earnedTravel-workingUsed-travelUsed,
+      classification:distinct("classification"),location:distinct("location"),note:distinct("note"),
+    };
+  });
+}
+
+export {zimTodayISO as tractorToday} from "./zimDate";
+
+export function tractorWeekStart(date: string) {
+  const day = new Date(date + "T12:00:00Z");
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+  return day.toISOString().slice(0, 10);
+}
+
+export function tractorRequestId() {
+  const bytes = globalThis.crypto?.randomUUID?.();
+  if (bytes) return bytes;
+  // Used as an idempotency token only. Authorization uses the authenticated account.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, character => {
+    const random = Math.floor(Math.random() * 16);
+    return (character === "x" ? random : (random & 3) | 8).toString(16);
+  });
 }

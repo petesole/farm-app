@@ -87,7 +87,17 @@ export default function JobsAppScreen(){
   crop:filters.crop==="all"?undefined:filters.crop,trace:filters.trace==="all"?undefined:filters.trace,
   job:filters.job==="all"?undefined:filters.job,hectares:filters.hectares==="all"?undefined:filters.hectares
  }),[jobs,entries,week,filters]);
+ const filteredTractorSavings=report.rows.flatMap(row=>{
+  const value=data.tractorSavings?.[row.id];
+  return value===undefined ? [] : [value];
+ });
+ const tractorSaving=filteredTractorSavings.length ? filteredTractorSavings.reduce((sum,value)=>sum+value,0) : undefined;
  const weekLabel=displayJsplDate(week)+" – "+displayJsplDate(shiftWeek(week,6));
+ function updateJob(jobId:string) {
+  if(jobs.find(job=>job.id===jobId)?.tractorProgramme) {
+    router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week}});
+  } else router.push({pathname:"/(tabs)/jobs-app-update",params:{job:jobId,week}});
+ }
  function setFilter(key:keyof Filters,value:string){setFilters(old=>({...old,[key]:value}));}
  function exportExcel(){
   if(Platform.OS!=="web"){Alert.alert("Excel export","Open the Jobs App on the web app to download the filtered .xlsx report.");return;}
@@ -115,9 +125,10 @@ export default function JobsAppScreen(){
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
      <JsplModuleHeader title="Operations" showMain={isAdmin}/>
-     <WeeklyOperationsWeb report={report} entries={entries} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+     <Pressable onPress={()=>router.push("/(tabs)/tractor-operations" as never)} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
+     <WeeklyOperationsWeb report={report} entries={entries} tractorSaving={tractorSaving} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
-       openHistory={()=>setHistory(true)} updateJob={job=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job,week}})}
+       openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
        filters={commonFilters} clearFilters={Object.values(filters).some(value=>value!=="all") ? ()=>setFilters(emptyFilters()) : undefined}
        connected={connected} loading={loading} message={message} emptyMessage={emptyMessage} refresh={()=>void load()}/>
@@ -126,6 +137,7 @@ export default function JobsAppScreen(){
 
  return <ScrollView contentContainerStyle={s.page}>
   <JsplModuleHeader title={web ? "Operations" : "Jobs App"} showMain={isAdmin}/>
+  <Pressable onPress={()=>router.push("/(tabs)/tractor-operations" as never)} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
   <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>
@@ -158,6 +170,7 @@ export default function JobsAppScreen(){
       <Metric label="Plan" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
       <Metric label="Completed" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
       <Metric label="Balance" value={fmt(report.balance)+" ha"} detail={fmt(report.remainingHours)+" machine hours"}/>
+      {tractorSaving!==undefined && <Metric label="Tractor fuel saving" value={fmt(tractorSaving)+" L"} detail="Estimated from reported work"/>}
     </View>
     <View style={s.reportActions}>
       <Pressable onPress={printReport} style={s.action}><Text style={s.actionText}>Print</Text></Pressable>
@@ -172,7 +185,7 @@ export default function JobsAppScreen(){
       <View style={s.jobStats}><Text style={s.statText}>Machine hours {row.plannedHours===null?"Not set":fmt(row.plannedHours)+" plan · "+fmt(row.doneHours??0)+" done · "+fmt(Math.max(0,(row.plannedHours??0)-(row.doneHours??0)))+" left"}</Text><Text style={s.statText}>Fuel plan {fmt(row.fuelPlanned??0)} L</Text></View>
       <ProgressHistory jobId={row.id} entries={entries}/>
       {row.plan<=0?<Text style={s.hint}>No hectares remaining to report for this selected operation.</Text>:row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
-       <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
+       <Pressable onPress={()=>updateJob(row.id)} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
     </View>)}
     {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{emptyMessage}</Text></View>}
    </>}

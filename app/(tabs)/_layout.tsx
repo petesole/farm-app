@@ -102,7 +102,7 @@ export default function TabsLayout() {
     return <Redirect href="/irrigation_main_dashboard" />;
   }
 
-  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
+  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update" && pathname !== "/tractor-operations") {
     return <Redirect href="/jobs-app" />;
   }
 
@@ -126,6 +126,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="home" options={{ href: null }} />
       <Tabs.Screen name="control-panel" options={{ href: null }} />
       <Tabs.Screen name="jobs-app" options={{ href: null }} />
+      <Tabs.Screen name="tractor-operations" options={{ href: null }} />
       <Tabs.Screen name="jobs-app-update" options={{ href: null }} />
       <Tabs.Screen name="jobs-app-staff" options={{ href: null }} />
       <Tabs.Screen name="companies" options={{ href: null }} />

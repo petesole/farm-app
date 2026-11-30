@@ -1,4 +1,5 @@
 import { formatJsplDate } from "@/constants/jspl-design";
+import {tractorToday, tractorWeekStart} from "@/lib/tractor-programme";
 import {fuelEquipmentTypes, type FuelType} from '@/utils/equipment-fuel';
 import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
 import { JsplSearchCombo } from "@/components/jspl/JsplSearchCombo";
@@ -164,6 +165,22 @@ export default function FuelIssueScreen() {
   const planEligible = !selectedVehicle?.is_other && (vehicleType === 1 || vehicleType === 2 || [1, 2, 3, 10].includes(tractorClass));
   const vehicleName = (selectedVehicle?.vehicle_name ?? '').toLowerCase();
   const isHarvester = tractorClass === 10 || /harvest|combine|case 2388/.test(vehicleName);
+  const tractorProgrammeCandidate = vehicleType===1 && [1,2,3].includes(tractorClass) && !isHarvester && !selectedVehicle?.is_other;
+  const [programmeVehicle,setProgrammeVehicle]=useState<{vehicle:number;managed:boolean}|null>(null);
+  const managedTractor = tractorProgrammeCandidate && programmeVehicle?.vehicle===vehicleId && programmeVehicle.managed;
+  useEffect(()=>{
+    if(!tractorProgrammeCandidate || !vehicleId) return;
+    let alive=true;
+    void supabase.rpc("tractor_programme_week",{p_week:tractorWeekStart(tractorToday())}).then(({data})=>{
+      const tractor=data?.vehicles?.find((row:{vehicle_id:number})=>row.vehicle_id===vehicleId);
+      if(alive && tractor) setProgrammeVehicle({vehicle:vehicleId,managed:tractor.enrolled===true});
+    });
+    return ()=>{alive=false;};
+  },[tractorProgrammeCandidate,vehicleId]);
+  function openTractorIssue(){
+    router.push({pathname:"/(tabs)/tractor-operations" as never,params:{entry:"fuel",vehicle:String(vehicleId)}});
+  }
+
   const visiblePlannedJobs = plannedJobs.filter(j => {
     const jobName=j.vehicle_job_name.toLowerCase();
     const harvesting=/harvest|combin/.test(jobName);
@@ -309,6 +326,7 @@ export default function FuelIssueScreen() {
   }, [vehicleId, vehicles, outgrowerTracecodeId]);
 
   const saveFuelIssue = async () => {
+    if (managedTractor) {openTractorIssue();return;}
     const qty = Number(String(litres).replace(/,/g, '').trim());
     const meterValue = Number(String(meterReading).replace(/,/g, '').trim());
 
@@ -518,7 +536,10 @@ export default function FuelIssueScreen() {
         )}
       </ThemedView>
 
-      <ThemedView style={styles.card}>
+      {managedTractor ? <ThemedView style={styles.card}>
+        <ThemedText type="subtitle">Tractor Programme Fuel Issue</ThemedText>
+        <Pressable style={styles.secondaryBtn} onPress={openTractorIssue}><ThemedText>Open today’s tractor programme</ThemedText></Pressable>
+      </ThemedView> : <ThemedView style={styles.card}>
         <ThemedText type="subtitle">{isOutgrowerIssue ? 'Outgrower Fuel Issue' : planEligible ? 'Planned Job Allocation' : 'Unplanned Fuel Issue'}</ThemedText>
         {isOutgrowerIssue ? (
           <ThemedText style={styles.small}>Direct issue to {selectedOutgrower?.tracecode_name}. It will appear under its own monthly category.</ThemedText>
@@ -596,7 +617,8 @@ export default function FuelIssueScreen() {
             <Pressable onPress={loadPlannedJobs} disabled={saving}><ThemedText style={styles.small}>Refresh planned jobs</ThemedText></Pressable>
           </View>
         ):<ThemedText style={styles.small}>{isOutgrowerIssue ? 'This issue will be recorded against the selected outgrower trace code.' : 'This issue will be flagged as unplanned and can be allocated later.'}</ThemedText>}
-      </ThemedView>
+      </ThemedView>}
+      {!managedTractor && <>
 
       <ThemedView style={styles.card}>
         <ThemedText type="subtitle">Fuel Issued (Litres)</ThemedText>
@@ -682,6 +704,7 @@ export default function FuelIssueScreen() {
       <Pressable style={styles.link} onPress={loadVehicles} disabled={saving}>
         <ThemedText style={styles.small}>Reload vehicles</ThemedText>
       </Pressable>
+     </>}
     </ScrollView>
   );
 }

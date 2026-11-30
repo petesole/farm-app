@@ -1,0 +1,127 @@
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const http=require("node:http");
+const fs=require("node:fs/promises");
+const path=require("node:path");
+const root=path.resolve(__dirname,"../dist");
+const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".png":"image/png",".ico":"image/x-icon",".ttf":"font/ttf"};
+const server=http.createServer(async(req,res)=>{
+  try {
+    const relative=new URL(req.url,"http://localhost").pathname.replace(/^\//,"")||"index";
+    const url=path.join(root,path.extname(relative)?relative:relative+".html");
+    const body=await fs.readFile(url);
+    res.writeHead(200,{"Content-Type":types[path.extname(url)]||"application/octet-stream"}).end(body);
+  } catch {res.writeHead(404).end();}
+});
+const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Harare",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts();
+const iso=["year","month","day"].map(type=>parts.find(p=>p.type===type).value).join("-");
+const date=new Date(iso+"T12:00:00Z");
+date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);
+const week=date.toISOString().slice(0,10);
+const key=week+"|1|1|0|1";
+const uid="00000000-0000-4000-8000-000000000001";
+const user={id:uid,email:"test@example.test",aud:"authenticated",role:"authenticated",app_metadata:{},user_metadata:{}};
+const jwt=Buffer.from(JSON.stringify({sub:uid,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+7200})).toString("base64url");
+const view={
+  canWork:true,canIssue:true,canManage:true,
+  vehicles:[{vehicle_id:1,vehicle_name:"Test Tractor",tractor_class_id:1,opening:null,openDay:null,enrolled:false,has_meter:true}],
+  jobs:[{id:key,crop:"Seed Maize",trace:"HSCP1",job:"Ripping",hectares:30,available:30,hours:12,tractor_class_id:1,working_litres:60,trip_litres:8}],
+  targets:[{id:key,crop:"Seed Maize",trace:"HSCP1",job:"Ripping",hectares:30,hours:12,workingLitres:60,travelLitres:8,trips:1,legacyDone:0}],
+  days:[],
+};
+const calls=[];
+let browser;
+(async()=>{
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const origin="http://127.0.0.1:"+server.address().port;
+  browser=await chromium.launch({executablePath:process.env.JSPL_CHROMIUM,args:["--no-sandbox"]});
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(15000);
+  await page.addInitScript(({user,token})=>{
+    window.localStorage.setItem("sb-azxaymxnicrsezeoxiau-auth-token",JSON.stringify({
+      access_token:token,refresh_token:"fixture",expires_at:Math.floor(Date.now()/1000)+7200,user,
+    }));
+  },{user,token:"e30."+jwt+".fixture"});
+  await page.route("https://azxaymxnicrsezeoxiau.supabase.co/**",async route=>{
+    const req=route.request(),url=new URL(req.url()),rpc=url.pathname.split("/").at(-1);
+    if(req.method()==="OPTIONS") return route.fulfill({status:204,headers:{
+      "access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,OPTIONS",
+      "access-control-allow-headers":"*",
+    }});
+    let result=[];
+    if(url.pathname==="/auth/v1/user") result=user;
+    if(rpc==="jobs_app_can_access") result=true;
+    if(rpc==="my_farm_app_roles") result=["admin"];
+    if(rpc==="jobs_app_week_data") result={jobs:[{id:key,week,crop:"Seed Maize",trace:"HSCP1",
+      job:"Ripping",hectares:30,hours:12,fuelPlanned:68,traceId:1,jobId:1,targetDap:0,sequence:1}],progress:[]};
+    if(rpc==="tractor_programme_week") result=view;
+    if(rpc==="tractor_programme_plan") {
+      const body=req.postDataJSON();calls.push(body);
+      assert.equal(body.p_date,iso);assert.equal(body.p_opening,10);
+      view.vehicles[0].openDay=1;view.vehicles[0].enrolled=true;
+      view.days=[{id:1,vehicle_id:1,vehicle_name:"Test Tractor",work_date:iso,lines:[{
+        id:key,crop:"Seed Maize",trace:"HSCP1",job:"Ripping",hectares:30,plannedHa:20,tractorClassId:1,
+        hours:12,workingLitres:60,tripLitres:8,trips:1,
+      }],working_requested:40,travel_requested:8,opening:10,issued:0,report:null,cancelled_at:null}];result=1;
+    }
+    if(rpc==="tractor_programme_issue") {
+      const body=req.postDataJSON();calls.push(body);
+      assert.equal(body.p_litres,38);assert.equal(body.p_meter,250);
+      view.days[0].issued=38;result=23;
+    }
+    if(rpc==="tractor_programme_close") {
+      const body=req.postDataJSON();calls.push(body);
+      assert.equal(body.p_lines[0].actualHa,12);
+      view.days[0].report={id:1,lines:body.p_lines,closing:body.p_closing,travel:body.p_travel,
+        actual_hours:body.p_hours,note:body.p_note,classification:null};
+      result=1;
+    }
+    await route.fulfill({json:result,headers:{"access-control-allow-origin":"*"}});
+  });
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const fill=(name,value)=>page.getByLabel(name,{exact:true}).fill(value);
+  async function pick(label,value) {
+    const input=page.getByLabel(label,{exact:true}).and(page.getByPlaceholder("Search...",{exact:true}));
+    if(await input.count()) await input.click();
+    else await page.getByText(label,{exact:true}).last().click();
+    await page.getByRole("button",{name:value,exact:true}).click();
+  }
+  await page.goto(origin+"/jobs-app");
+  await page.getByText("Tractor operations",{exact:true}).click();
+  await button("Plan tractor jobs").click();
+  await pick("Tractor","Test Tractor");
+  await fill("Measured opening fuel (L)","10");
+  await pick("Job","Ripping · HSCP1 · 30 ha available");
+  await fill("Planned hectares","20");
+  await fill("Return trips","1");
+  await button("Add job").click();
+  await page.getByText("Proposed saving 0 L · Recommended draw 38 L").waitFor();
+  await button("Save programme").click();
+  await button("Issue fuel").click();
+  await fill("Tractor hour meter","250");
+  await button("Save fuel issue").click();
+  await button("End-of-day report").click();
+  await fill("Actual hectares (0 if none)","12");
+  await fill("Actual return trips","1");
+  await fill("Actual hours","6");
+  await fill("Closing tank fuel (L)","20");
+  await fill("Estimated travel fuel (L)","7");
+  await button("Save end-of-day report").click();
+  await page.getByText("6 actual hours · Estimated fuel saving 4 L").waitFor();
+  await button("Weekly efficiency").click();
+  await page.getByText("30 ha planned · 12 ha completed · 18 ha outstanding · 40% completed").waitFor();
+  await pick("Trace","HSCP1");
+  const download=page.waitForEvent("download");
+  await button("Export to Excel").click();
+  assert.match((await download).suggestedFilename(),/Weekly_Tractor_Efficiency_.*\.xlsx$/);
+  await button("Print").click();
+  await page.getByRole("region",{name:"Tractor print preview"}).waitFor();
+  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await button("Clear filters").waitFor();
+  await button("Tractor Operations").click();
+  await button("Operations").click();
+  await page.getByText("Estimated tractor fuel saving",{exact:true}).waitFor();
+  assert.equal(calls.length,3);
+  console.log("Tractor web flow passed on a phone-width browser, including filters, print preview and Excel download.");
+})().catch(error=>{console.error(error);process.exitCode=1;})
+  .finally(async()=>{await browser?.close();server.close();});
