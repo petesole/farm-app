@@ -7,7 +7,7 @@ import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
 import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
 import {displayJsplDate} from "@/utils/jspl-input";
 import {labourExportXLSX} from "@/lib/labour-xlsx-export";
-import {summarizeJobs,type PlannedJob,type ProgressEntry,wifiSyncAllowed} from "@/lib/jobs-progress";
+import {summarizeJobs,type PlannedJob,type ProgressEntry,jobsConnectionAllowed} from "@/lib/jobs-progress";
 import {readJobsStore,refreshJobsWeek,resolveJobsAppAccess,type JobsStore} from "@/lib/jobs-app-offline";
 import {supabase} from "@/supabase";
 
@@ -28,13 +28,13 @@ export default function JobsAppScreen(){
  const [loading,setLoading]=useState(true);
  const [message,setMessage]=useState("");
  const [history,setHistory]=useState(false);
- const [wifi,setWifi]=useState(false);
+ const [connected,setConnected]=useState(false);
  const [printPreview,setPrintPreview]=useState(false);
 
  useEffect(()=>{let live=true;(async()=>{
-   const [access,network]=await Promise.all([resolveJobsAppAccess(),import("expo-network").then(n=>n.getNetworkStateAsync())]);
+   const access = await resolveJobsAppAccess();
    if(!live)return;
-   setIsAdmin(access.admin);setAllowed(access.allowed);setWifi(wifiSyncAllowed(network));
+   setIsAdmin(access.admin);setAllowed(access.allowed);
   })().catch(()=>{if(live)setAllowed(false);});return()=>{live=false;};},[]);
 
  const load=useCallback(async()=>{
@@ -42,7 +42,7 @@ export default function JobsAppScreen(){
   try{
    const cached=await readJobsStore();setStore(cached);
    const result=await refreshJobsWeek(week);
-   setStore(result.store);setWifi(result.online);setMessage(result.online?"Synced on Wi-Fi.":result.store.pending.length?"Offline. Reports are saved and waiting for Wi-Fi.":"Offline. Showing the last downloaded jobs.");
+   setStore(result.store);setConnected(result.online);setMessage(result.online ? result.notice ?? "" : result.store.pending.length ? "Saved reports are waiting to sync." : "Showing the last downloaded jobs.");
   }catch(error){const cached=await readJobsStore();setStore(cached);setMessage("Could not sync. Your reports remain saved on this phone. "+(error instanceof Error?error.message:String(error)));}
   finally{setLoading(false);}
  },[week]);
@@ -51,9 +51,9 @@ export default function JobsAppScreen(){
   let active=true;
   let subscription:{remove:()=>void}|undefined;
   void import("expo-network").then(Network=>{
-   const sub=Network.addNetworkStateListener(state=>{const online=wifiSyncAllowed(state);setWifi(online);if(online&&allowed)void load();});
+   const sub=Network.addNetworkStateListener(state=>{const online=jobsConnectionAllowed(state, Platform.OS);setConnected(online);if(online&&allowed)void load();});
    if(active)subscription=sub;else sub.remove();
-  });
+  }).catch(()=>{/* Manual refresh reports network errors; keep cached jobs visible. */});
   return()=>{active=false;subscription?.remove();};
  },[allowed,load]);
 
@@ -112,7 +112,7 @@ export default function JobsAppScreen(){
   <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>
-  <View style={s.status}><MaterialIcons name={wifi?"wifi":"cloud-off"} size={20} color={wifi?C.primary:C.warning}/><Text style={s.statusText}>{wifi?"Wi-Fi connected":"Offline"+(pendingForWeek?" · "+pendingForWeek+" waiting to sync":" · cached data")}</Text>
+  <View style={s.status}><MaterialIcons name={connected?(Platform.OS === "web" ? "cloud-done" : "wifi"):"cloud-off"} size={20} color={connected?C.primary:C.warning}/><Text style={s.statusText}>{connected?(Platform.OS==="web"?"Online":"Wi-Fi connected"):"Offline"+(pendingForWeek?" · "+pendingForWeek+" waiting to sync":" · cached data")}</Text>
    <Pressable onPress={()=>void load()} style={s.refresh}><Text style={s.refreshText}>Refresh</Text></Pressable>
   </View>
   {!!message&&<Text style={s.notice}>{message}</Text>}
@@ -134,8 +134,8 @@ export default function JobsAppScreen(){
     </View>
     <View style={s.card}>
       <View style={s.filterHeader}><Text style={s.section}>Filter jobs</Text><Pressable onPress={()=>setFilters(emptyFilters())} style={s.clearFilters}><Text style={s.clearFiltersText}>Clear filters</Text></Pressable></View>
-      <JsplSearchCombo label="Crop" selector="crop" value={filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder="Choose crop"/>
-      <JsplSearchCombo label="Trace code" selector="trace" value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder="Choose trace code"/>
+      <JsplSearchCombo label="Crop" selector="crop" includeInactive value={filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder="Choose crop"/>
+      <JsplSearchCombo label="Trace code" selector="trace" includeInactive value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder="Choose trace code"/>
       <JsplSearchCombo label="Job" selector="product" value={filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder="Choose job"/>
       <JsplSearchCombo label="Hectares" selector="product" value={filters.hectares} onChange={v=>setFilter("hectares",String(v??"all"))} options={options(hectareOptions,"All areas")} placeholder="Choose area"/>
     </View>
@@ -159,7 +159,7 @@ export default function JobsAppScreen(){
       {row.plan<=0?<Text style={s.hint}>No hectares remaining to report for this selected operation.</Text>:row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
        <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
     </View>)}
-    {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{jobs.length?"No jobs match these filters.":"No weekly jobs on this phone. Connect to Wi-Fi to download the plan."}</Text></View>}
+    {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{jobs.length ? "No jobs match these filters." : store.weeks[week] ? "No operations planned for this week." : Platform.OS === "web" ? "This week has not been downloaded. Connect and select Refresh." : "Connect to Wi-Fi and select Refresh to download this week."}</Text></View>}
    </>}
   {printPreview&&<View style={s.previewOverlay}><View style={s.previewBar}><Text style={s.previewTitle}>Print preview · {weekLabel}</Text><Pressable onPress={()=>setPrintPreview(false)} style={s.action}><Text style={s.actionText}>Close</Text></Pressable></View></View>}
  </ScrollView>;

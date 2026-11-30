@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {supabase} from "@/supabase";
-import {wifiSyncAllowed,type PlannedJob,type ProgressEntry} from "@/lib/jobs-progress";
+import { Platform } from "react-native";
+import {jobsConnectionAllowed,type PlannedJob,type ProgressEntry} from "@/lib/jobs-progress";
 
 export type QueuedProgress=ProgressEntry&{week:string;traceId:number;jobIdNumber:number;targetDap:number;sequence:number};
 export type JobsWeekData={jobs:PlannedJob[];progress:ProgressEntry[]};
@@ -8,7 +9,8 @@ export type JobsStore={weeks:Record<string,JobsWeekData>;weekIndex:Array<{week:s
 const KEY="jspl.jobs-app.v1";
 const ACCESS_KEY="jspl.jobs-app.access.v1";
 const emptyStore=():JobsStore=>({weeks:{},weekIndex:[],pending:[],lastSync:null});
-const syncInFlight=new Map<string,Promise<{store:JobsStore;online:boolean}>>();
+type RefreshResult = {store:JobsStore; online:boolean; notice?:string};
+const syncInFlight=new Map<string,Promise<RefreshResult>>();
 async function getStoreKey(){const {data}=await supabase.auth.getSession();return KEY+"."+(data?.session?.user?.id??"anonymous");}
 export async function resolveJobsAppAccess():Promise<{allowed:boolean;admin:boolean;serverVerified:boolean}>{
  const {data,error}=await supabase.auth.getSession(),userId=data?.session?.user?.id;
@@ -55,39 +57,51 @@ export async function subscribeToJobsNetwork(callback:(state:{type?:string;isCon
  const Network=await import("expo-network");
  return Network.addNetworkStateListener(callback);
 }
-export async function refreshJobsWeek(week:string):Promise<{store:JobsStore;online:boolean}>{
+export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
  const syncKey=(await getStoreKey())+"|"+week;
  const existing=syncInFlight.get(syncKey);if(existing)return existing;
  const task=(async()=>{
-  let store=await readJobsStore();
+  const store=await readJobsStore();
+  const notices:string[] = [];
   const Network=await import("expo-network");
   const network=await Network.getNetworkStateAsync();
-  if(!wifiSyncAllowed(network))return {store,online:false};
+  if(!jobsConnectionAllowed(network, Platform.OS))return {store,online:false};
   const sentIds=new Set<string>();
   if(store.pending.length){
    const payload=store.pending.map(({id,week,date,hectares,complete,note,traceId,jobIdNumber,targetDap,sequence})=>({
     id,week,date,hectares,complete,note,traceId,jobId:jobIdNumber,targetDap,sequence
    }));
-   const {error}=await supabase.rpc("jobs_app_sync_progress",{p_rows:payload});
-   if(error)throw new Error(error.message);
-   store.pending.forEach(p=>sentIds.add(p.id));
+   try {
+     const {error} = await supabase.rpc("jobs_app_sync_progress", {p_rows:payload});
+     if (error) throw new Error(error.message);
+     store.pending.forEach(p => sentIds.add(p.id));
+   } catch (error) {
+     notices.push("Progress is still queued. " + (error instanceof Error ? error.message : String(error)));
+   }
   }
-  const [data,index]=await Promise.all([
-   supabase.rpc("jobs_app_week_data",{p_week_start:week}),
-   supabase.rpc("jobs_app_week_index"),
+  const [weekResult, indexResult] = await Promise.allSettled([
+    supabase.rpc("jobs_app_week_data", {p_week_start:week}),
+    supabase.rpc("jobs_app_week_index"),
   ]);
-  if(data.error)throw new Error(data.error.message);
-  if(index.error)throw new Error(index.error.message);
-  const remote=(data.data??{}) as JobsWeekData;
+  if (weekResult.status === "rejected") throw weekResult.reason;
+  if (weekResult.value.error) throw new Error(weekResult.value.error.message);
+  const remote = weekResult.value.data as JobsWeekData | null;
+  if (!Array.isArray(remote?.jobs) || !Array.isArray(remote.progress)) {
+    throw new Error("The weekly plan could not be read. Please refresh.");
+  }
   const latest=await readJobsStore();
   latest.pending=latest.pending.filter(p=>!sentIds.has(p.id));
   const pendingForWeek=latest.pending.filter(p=>p.week===week);
-  const serverProgress=Array.isArray(remote.progress)?remote.progress:[];
-  latest.weeks[week]={jobs:Array.isArray(remote.jobs)?remote.jobs:[],progress:[...serverProgress,...pendingForWeek]};
-  latest.weekIndex=Array.isArray(index.data)?index.data:[];
+  const confirmed = new Set(remote.progress.map(entry => entry.id));
+  latest.weeks[week] = {jobs:remote.jobs, progress:[...remote.progress, ...pendingForWeek.filter(entry => !confirmed.has(entry.id))]};
+  if (indexResult.status === "fulfilled" && !indexResult.value.error && Array.isArray(indexResult.value.data)) {
+    latest.weekIndex = indexResult.value.data;
+  } else {
+    notices.push("Weekly history could not be refreshed.");
+  }
   latest.lastSync=new Date().toISOString();
   await writeJobsStore(latest);
-  return {store:latest,online:true};
+  return {store:latest, online:true, notice:notices.join(" ")};
  })();
  syncInFlight.set(syncKey,task);
  try{return await task;}finally{if(syncInFlight.get(syncKey)===task)syncInFlight.delete(syncKey);}
@@ -95,6 +109,6 @@ export async function refreshJobsWeek(week:string):Promise<{store:JobsStore;onli
 export async function syncJobsQueue():Promise<{store:JobsStore;online:boolean}>{
  const store=await readJobsStore();
  const week=Object.keys(store.weeks).sort().slice(-1)[0];
- if(!week){const Network=await import("expo-network");const network=await Network.getNetworkStateAsync();return {store,online:wifiSyncAllowed(network)};}
+ if(!week){const Network=await import("expo-network");const network=await Network.getNetworkStateAsync();return {store,online:jobsConnectionAllowed(network, Platform.OS)};}
  return refreshJobsWeek(week);
 }

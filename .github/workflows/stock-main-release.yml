@@ -24,6 +24,7 @@ on:
       - 'lib/jobs-*.ts'
       - 'supabase/migrations/*_jobs_app_progress.sql'
       - 'tests/jobs-progress.cjs'
+      - 'tests/jobs-network.cjs'
       - 'app/(tabs)/irrigation_main_dashboard.tsx'
       - 'app/(tabs)/home/irrigation/**'
       - 'utils/irrigation-access.ts'

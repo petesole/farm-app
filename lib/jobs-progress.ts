@@ -29,3 +29,11 @@ export function summarizeJobs(jobs:PlannedJob[], entries:ProgressEntry[], week:s
 export function wifiSyncAllowed(network:{type?:string;isConnected?:boolean;isInternetReachable?:boolean}) {
  return network.type==="WIFI"&&network.isConnected===true&&network.isInternetReachable!==false;
 }
+
+/** Expo reports UNKNOWN on connected desktop browsers. Native phones require Wi-Fi. */
+export function jobsConnectionAllowed(network: Parameters<typeof wifiSyncAllowed>[0], platform: string) {
+  if (platform === "web") {
+    return network.isConnected === true && network.isInternetReachable !== false;
+  }
+  return wifiSyncAllowed(network);
+}
