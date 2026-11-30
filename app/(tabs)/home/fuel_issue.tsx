@@ -1,6 +1,7 @@
 import { formatJsplDate } from "@/constants/jspl-design";
 import {fuelEquipmentTypes, type FuelType} from '@/utils/equipment-fuel';
 import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
+import { JsplSearchCombo } from "@/components/jspl/JsplSearchCombo";
 // app/(tabs)/fuel_issue.tsx
 import { Picker } from '@react-native-picker/picker';
 import { router } from 'expo-router';
@@ -90,6 +91,15 @@ export default function FuelIssueScreen() {
   const [unplanned,setUnplanned] = useState(false);
   const [issueMode,setIssueMode] = useState<'WORK'|'TRIP'>('WORK');
   const [planLoading,setPlanLoading] = useState(false);
+  const [planJobFilter,setPlanJobFilter] = useState("all");
+  const [planTraceFilter,setPlanTraceFilter] = useState("all");
+  const [planHaFilter,setPlanHaFilter] = useState("all");
+
+  useEffect(() => {
+    setPlanJobFilter("all");
+    setPlanTraceFilter("all");
+    setPlanHaFilter("all");
+  }, [vehicleId]);
   const splitTotal = splits.reduce((n,r)=>n+(Number(r.litres)||0),0);
   const loadPlannedJobs = async () => {
     setPlanLoading(true);
@@ -161,6 +171,20 @@ export default function FuelIssueScreen() {
     if(harvesting) return false;
     if(vehicleType===2) return /tpt|transport|haul|cart|truck|produce/.test(jobName);
     return vehicleType===1 && Number(j.tractor_class_id)===tractorClass;
+  });
+  const jobsForTrace = visiblePlannedJobs.filter(j => planJobFilter === "all" || String(j.vehicle_job_id) === planJobFilter);
+  const planJobOptions = Array.from(new Map(visiblePlannedJobs.map(j => [String(j.vehicle_job_id), {id:String(j.vehicle_job_id),label:j.vehicle_job_name}])).values()).sort((a,b)=>a.label.localeCompare(b.label));
+  const planTraceOptions = Array.from(new Map(jobsForTrace.map(j => [String(j.tracecode_id), {id:String(j.tracecode_id),label:j.tracecode_name}])).values()).sort((a,b)=>a.label.localeCompare(b.label));
+  const jobsForHa = jobsForTrace.filter(j => planTraceFilter === "all" || String(j.tracecode_id) === planTraceFilter);
+  const areaFilterKey = (j:PlannedJob) => j.effective_hectares == null ? "unspecified" : "ha:" + String(Number(j.effective_hectares));
+  const planHaOptions = Array.from(new Map(jobsForHa.map(j => [areaFilterKey(j), {id:areaFilterKey(j),label:j.effective_hectares == null ? "Area not set" : Number(j.effective_hectares).toFixed(2) + " ha"}])).values()).sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}));
+  const selectablePlannedJobs = jobsForHa.filter(j => planHaFilter === "all" || areaFilterKey(j) === planHaFilter);
+  const plannedJobChoices = selectablePlannedJobs.slice().sort((a,b)=>a.vehicle_job_name.localeCompare(b.vehicle_job_name) || a.tracecode_name.localeCompare(b.tracecode_name) || (a.effective_hectares ?? Number.POSITIVE_INFINITY)-(b.effective_hectares ?? Number.POSITIVE_INFINITY));
+  const plannedJobPickerOptions = plannedJobChoices.map((job,_index,all)=>{
+    const base=job.vehicle_job_name + " • " + job.tracecode_name + " • " + (job.effective_hectares == null ? "Area not set" : job.effective_hectares.toFixed(2) + " ha");
+    const matches=all.filter(other=>other.vehicle_job_name===job.vehicle_job_name&&other.tracecode_id===job.tracecode_id&&areaFilterKey(other)===areaFilterKey(job));
+    const occurrence=matches.findIndex(other=>planKey(other)===planKey(job))+1;
+    return {job,label:matches.length>1?base + " • occurrence " + occurrence:base};
   });
   const issueUnplanned = isOutgrowerIssue || !planEligible || unplanned;
   const showMeter = !!selectedVehicle?.has_meter;
@@ -510,8 +534,21 @@ export default function FuelIssueScreen() {
         {planEligible && !unplanned ? (
           <View style={{gap:10}}>
             {planLoading ? <ActivityIndicator/> : null}
+            <View style={{gap:8}}>
+              <JsplSearchCombo label="Job" selector="product" value={planJobFilter}
+                onChange={value=>{setPlanJobFilter(value==null?"all":String(value));setPlanTraceFilter("all");setPlanHaFilter("all");}}
+                options={[{id:"all",label:"All jobs"},...planJobOptions]} placeholder="Filter planned jobs by job" />
+              <JsplSearchCombo label="Trace" selector="product" value={planTraceFilter}
+                onChange={value=>{setPlanTraceFilter(value==null?"all":String(value));setPlanHaFilter("all");}}
+                options={[{id:"all",label:"All traces"},...planTraceOptions]} placeholder="Filter planned jobs by trace" />
+              <JsplSearchCombo label="Ha" selector="product" value={planHaFilter}
+                onChange={value=>setPlanHaFilter(value==null?"all":String(value))}
+                options={[{id:"all",label:"All hectares"},...planHaOptions]} placeholder="Filter planned jobs by hectares" />
+            </View>
             {!planLoading&&visiblePlannedJobs.length===0?
               <ThemedText style={styles.small}>No selected weekly jobs in the current window. Select work in Weekly Planning or mark this issue Unplanned.</ThemedText>:null}
+            {!planLoading&&visiblePlannedJobs.length>0&&selectablePlannedJobs.length===0?
+              <ThemedText style={styles.small}>No planned jobs match these filters.</ThemedText>:null}
             <View style={{flexDirection:'row',gap:8}}>
               <Pressable style={[styles.secondaryBtn,{flex:1}]} disabled={saving} onPress={()=>{setIssueMode('WORK');setSplits([{key:'',litres:''}]);setLitres('');}}>
                 <ThemedText>{issueMode==='WORK'?'✓ Field Work':'Field Work'}</ThemedText>
@@ -532,9 +569,7 @@ export default function FuelIssueScreen() {
                     if(issueMode==='TRIP')setLitres(tripLitres);
                   }}>
                     <Picker.Item label="Select planned job..." value=""/>
-                    {visiblePlannedJobs.map(j=><Picker.Item key={planKey(j)}
-                      label={`${j.tracecode_name} • ${j.vehicle_job_name} • DAP ${j.target_dap} • ${j.week_start}`}
-                      value={planKey(j)}/>)}
+                    {plannedJobPickerOptions.map(({job,label})=><Picker.Item key={planKey(job)} label={label} value={planKey(job)}/>)}
                   </Picker>
                 </View>
                 {job?<View style={{gap:4}}>
