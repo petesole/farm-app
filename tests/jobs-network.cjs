@@ -13,7 +13,7 @@ function loadFile(relative, modules = {}) {
   const output = {};
   const requireDependency = name => {
     if (Object.hasOwn(modules, name)) return modules[name];
-    if (name === "react/jsx-runtime") return {jsx, jsxs};
+    if (name === "react/jsx-runtime") return {jsx, jsxs, Fragment:React.Fragment};
     throw new Error("Unknown test dependency " + name);
   };
   new Function("require", "exports", code)(requireDependency, output);
@@ -40,7 +40,7 @@ function checkBrowserLayout(props, combos) {
   const reportComponent = loadFile("components/jobs/WeeklyOperationsWeb.tsx", {
     "@/constants/jspl-design":design, "@/utils/jspl-input":loadFile("utils/jspl-input.ts"),
   }).WeeklyOperationsWeb;
-  const fields = combos.map(combo => jsx(realCombo,combo.props,combo.props.label));
+  const fields = combos.map(combo => jsx(realCombo,{...combo.props},combo.props.label));
   AppRegistry.registerComponent("OperationsLayout", () => () => jsx(reportComponent,{...props,filters:fields}));
   const {element,getStyleElement} = AppRegistry.getApplication("OperationsLayout");
   const directory = fs.mkdtempSync(path.join(tmpdir(),"operations-layout-"));
@@ -61,13 +61,15 @@ function checkBrowserLayout(props, combos) {
     });
   </script>`;
   try {
+    const markup = renderToStaticMarkup(element);
     fs.writeFileSync(file,"<!doctype html><meta charset=utf-8>"+renderToStaticMarkup(getStyleElement())+
-      renderToStaticMarkup(element)+"<output></output>"+measure);
+      markup+"<output></output>"+measure);
     for (const width of [1280,800,390]) {
       const dom = execFileSync(process.env.OPS_LAYOUT_CHROME,["--headless","--no-sandbox","--disable-gpu",
         "--disable-background-networking","--user-data-dir="+path.join(directory,"profile"),"--window-size="+width+",800",
         "--dump-dom",pathToFileURL(file).href],{encoding:"utf8",timeout:30000,stdio:["ignore","pipe","pipe"]});
       const result = JSON.parse(dom.match(/<output>([^<]+)<\/output>/)[1]);
+      console.log("Operations browser layout", result);
       assert.equal(result.rows,props.report.rows.length);
       assert(result.allActionsOnRight && result.detailsOpen);
       assert(result.pageWidth<=result.width,"horizontal scrolling stays inside the table");
