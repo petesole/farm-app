@@ -23,6 +23,7 @@ on:
       - 'app/login.tsx'
       - 'components/jspl/JsplModuleHeader.tsx'
       - 'components/jspl/ReleaseVersion.tsx'
+      - 'components/jspl/running-version*.ts'
       - 'tests/release-version.cjs'
       - 'app.json'
       - 'eas.json'
@@ -77,7 +78,7 @@ jobs:
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[build farm-apk]')
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -87,7 +88,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Verify Android release bundle
         run: npx expo export --platform android --output-dir "$RUNNER_TEMP/android-release"
-      - name: Queue the signed internal APK on Expo
+      - name: Build the signed internal APK on Expo
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
@@ -95,5 +96,5 @@ jobs:
             echo "::error::Expo sign-in is required. This repository has no EXPO_TOKEN available to queue the farm APK."
             exit 1
           fi
-          npx --yes eas-cli@19.1.0 build --platform android --profile farm-apk --non-interactive --no-wait --json > "$RUNNER_TEMP/build.json"
-          node -e 'const fs = require("node:fs"); const result = JSON.parse(fs.readFileSync(process.argv[1])); const b = Array.isArray(result) ? result[0] : result; if (!b?.id) throw new Error("Missing Expo build ID"); const url = "https://expo.dev/accounts/takawira/projects/FarmingMainClean/builds/" + b.id; console.log(url); fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "[Farm APK build](" + url + ")\n");' "$RUNNER_TEMP/build.json"
+          npx --yes eas-cli@19.1.0 build --platform android --profile farm-apk --non-interactive --wait --json > "$RUNNER_TEMP/build.json"
+          node -e 'const fs = require("node:fs"); const result = JSON.parse(fs.readFileSync(process.argv[1])); const b = Array.isArray(result) ? result[0] : result; if (!b?.id) throw new Error("Missing Expo build ID"); const artifact = b.artifacts?.applicationArchiveUrl || b.artifacts?.buildUrl; if (!artifact || b.status !== "FINISHED") throw new Error("Expo has not returned a finished APK"); console.log("Build " + b.id + ", version " + b.appVersion + ", build " + b.appBuildVersion); fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "[Download signed farm APK](" + artifact + ")\n"); console.log(artifact);' "$RUNNER_TEMP/build.json"
