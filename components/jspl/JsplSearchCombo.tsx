@@ -13,18 +13,19 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   hideLabel?: boolean;
+  compactWeb?: boolean;
   onCreate?: (query:string)=>void;
   createLabel?: string;
 };
 export function JsplSearchCombo({ label, selector, options, value, onChange,
-  includeInactive = false, placeholder = 'Search...', disabled = false, hideLabel = false, onCreate, createLabel='+ Add New' }: Props) {
+  includeInactive = false, placeholder = 'Search...', disabled = false, hideLabel = false, compactWeb = false, onCreate, createLabel='+ Add New' }: Props) {
   const selected = options.find(o => o.id === value);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const filtered = useMemo(() =>
     filterJsplOptions(options, selector, query, includeInactive),
     [options, selector, query, includeInactive]);
-  return <View style={styles.wrapper}>
+  const control = <View style={styles.wrapper}>
     {!hideLabel && <Text style={styles.label}>{label}</Text>}
     <View style={styles.inputRow}>
       <TextInput accessibilityLabel={label} editable={!disabled}
@@ -32,13 +33,13 @@ export function JsplSearchCombo({ label, selector, options, value, onChange,
         placeholder={placeholder}
         onFocus={() => { setQuery(''); setExpanded(true); }}
         onChangeText={v => { setQuery(v); setExpanded(true); }}
-        style={styles.input} autoCorrect={false} />
+        style={[styles.input, compactWeb && styles.compactInput]} autoCorrect={false} />
       {!disabled && value != null && <Pressable accessibilityRole="button" accessibilityLabel={'Clear ' + label}
         onPress={() => { onChange(null); setQuery(''); setExpanded(false); }}
-        style={styles.clear}><Text style={styles.clearText}>×</Text></Pressable>}
+        style={[styles.clear, compactWeb && styles.compactClear]}><Text style={styles.clearText}>×</Text></Pressable>}
     </View>
     {expanded && !disabled && <ScrollView keyboardShouldPersistTaps="always"
-      nestedScrollEnabled style={styles.results}>
+      nestedScrollEnabled style={[styles.results, compactWeb && styles.popover]}>
       {filtered.length === 0 ? <Text style={styles.empty}>No matching results</Text> :
         filtered.map(o => <Pressable key={String(o.id)} accessibilityRole="button"
           onPress={() => { onChange(o.id); setExpanded(false); setQuery(''); }}
@@ -49,9 +50,18 @@ export function JsplSearchCombo({ label, selector, options, value, onChange,
       </Pressable>
     </ScrollView>}
   </View>;
+  if (!compactWeb) return control;
+  return <div onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false);
+  }} onKeyDown={event => { if (event.key === 'Escape') setExpanded(false); }}>
+    {control}
+  </div>;
 }
 const styles = StyleSheet.create({
   wrapper: { gap: jsplSpacing.xs, zIndex: 2 },
+  compactInput: { minHeight: 32, height: 32, fontSize: 13 },
+  compactClear: { minHeight: 32, minWidth: 30 },
+  popover: { position: 'absolute', left: 0, right: 0, top: '100%', zIndex: 4 },
   label: { fontSize: jsplType.body, fontWeight: '600', color: jsplColors.text },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: jsplColors.surface,
     borderWidth: 1, borderColor: jsplColors.border, borderRadius: 10 },

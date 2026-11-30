@@ -3,6 +3,7 @@ import {useCallback,useEffect,useMemo,useState} from "react";
 import {ActivityIndicator,Alert,Platform,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {Redirect,router,useFocusEffect} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
+import {WeeklyOperationsWeb} from "@/components/jobs/WeeklyOperationsWeb";
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
 import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
 import {displayJsplDate} from "@/utils/jspl-input";
@@ -29,7 +30,7 @@ export default function JobsAppScreen(){
  const [message,setMessage]=useState("");
  const [history,setHistory]=useState(false);
  const [connected,setConnected]=useState(false);
- const [printPreview,setPrintPreview]=useState(false);
+
 
  useEffect(()=>{let live=true;(async()=>{
    const access = await resolveJobsAppAccess();
@@ -97,18 +98,34 @@ export default function JobsAppScreen(){
   rows.push({crop:"TOTAL",trace:"",job:"",week,plan:report.plan,done:report.done,balance:report.balance,plannedHours:report.hours,doneHours:report.doneHours,fuelPlanned:report.rows.reduce((sum,r)=>sum+(r.fuelPlanned??0),0)});
   labourExportXLSX("Weekly_Job_Progress_"+week.replaceAll("-","_"),columns,rows);
  }
- function printReport(){
-  if(Platform.OS==="web"){setPrintPreview(true);setTimeout(()=>window.print(),100);}
-  else Alert.alert("Print report","Open the report in the web app to print it.");
- }
+ function printReport(){Alert.alert("Print report","Open the report in the web app to print it.");}
  if(allowed===null)return <View style={{flex:1,justifyContent:"center"}}><ActivityIndicator/></View>;
  if(!allowed)return <Redirect href="/login"/>;
  const historicalWeeks=store.weekIndex.filter(w=>w.week!==week).sort((a,b)=>b.week.localeCompare(a.week));
  const pendingForWeek=store.pending.filter(p=>p.week===week).length;
  const options=(values:{id:string;label:string}[],allLabel:string)=>[{id:"all",label:allLabel},...values];
 
+ const web = Platform.OS === "web";
+ const commonFilters = <>
+      <JsplSearchCombo label="Crop" hideLabel={web} compactWeb={web} selector="crop" includeInactive value={web && filters.crop==="all" ? null : filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder={web ? "All crops" : "Choose crop"}/>
+      <JsplSearchCombo label="Trace code" hideLabel={web} compactWeb={web} selector="trace" includeInactive value={web && filters.trace==="all" ? null : filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder={web ? "All trace codes" : "Choose trace code"}/>
+      <JsplSearchCombo label="Job" hideLabel={web} compactWeb={web} selector="product" value={web && filters.job==="all" ? null : filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder={web ? "All jobs" : "Choose job"}/>
+ </>;
+ const emptyMessage = jobs.length ? "No jobs match these filters." : store.weeks[week] ? "No operations planned for this week." : web ? "This week has not been downloaded. Connect and select Refresh." : "Connect to Wi-Fi and select Refresh to download this week.";
+ if (web && !history) {
+   return <ScrollView contentContainerStyle={s.page}>
+     <JsplModuleHeader title="Operations" showMain={isAdmin}/>
+     <WeeklyOperationsWeb report={report} entries={entries} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+       changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
+       openHistory={()=>setHistory(true)} updateJob={job=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job,week}})}
+       exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
+       filters={commonFilters} clearFilters={Object.values(filters).some(value=>value!=="all") ? ()=>setFilters(emptyFilters()) : undefined}
+       connected={connected} loading={loading} message={message} emptyMessage={emptyMessage} refresh={()=>void load()}/>
+   </ScrollView>;
+ }
+
  return <ScrollView contentContainerStyle={s.page}>
-  <JsplModuleHeader title="Jobs App" showMain={isAdmin}/>
+  <JsplModuleHeader title={web ? "Operations" : "Jobs App"} showMain={isAdmin}/>
   <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>
@@ -134,9 +151,7 @@ export default function JobsAppScreen(){
     </View>
     <View style={s.card}>
       <View style={s.filterHeader}><Text style={s.section}>Filter jobs</Text><Pressable onPress={()=>setFilters(emptyFilters())} style={s.clearFilters}><Text style={s.clearFiltersText}>Clear filters</Text></Pressable></View>
-      <JsplSearchCombo label="Crop" selector="crop" includeInactive value={filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder="Choose crop"/>
-      <JsplSearchCombo label="Trace code" selector="trace" includeInactive value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder="Choose trace code"/>
-      <JsplSearchCombo label="Job" selector="product" value={filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder="Choose job"/>
+      {commonFilters}
       <JsplSearchCombo label="Hectares" selector="product" value={filters.hectares} onChange={v=>setFilter("hectares",String(v??"all"))} options={options(hectareOptions,"All areas")} placeholder="Choose area"/>
     </View>
     <View style={s.metrics}>
@@ -159,9 +174,8 @@ export default function JobsAppScreen(){
       {row.plan<=0?<Text style={s.hint}>No hectares remaining to report for this selected operation.</Text>:row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
        <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
     </View>)}
-    {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{jobs.length ? "No jobs match these filters." : store.weeks[week] ? "No operations planned for this week." : Platform.OS === "web" ? "This week has not been downloaded. Connect and select Refresh." : "Connect to Wi-Fi and select Refresh to download this week."}</Text></View>}
+    {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{emptyMessage}</Text></View>}
    </>}
-  {printPreview&&<View style={s.previewOverlay}><View style={s.previewBar}><Text style={s.previewTitle}>Print preview · {weekLabel}</Text><Pressable onPress={()=>setPrintPreview(false)} style={s.action}><Text style={s.actionText}>Close</Text></Pressable></View></View>}
  </ScrollView>;
 }
 function Metric({label,value,detail}:{label:string;value:string;detail:string}){return <View style={s.metric}><Text style={s.metricLabel}>{label}</Text><Text style={s.metricValue}>{value}</Text><Text style={s.metricDetail}>{detail}</Text></View>;}
@@ -200,6 +214,5 @@ const s=StyleSheet.create({
  jobStats:{flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:S.sm} as const,statText:{color:C.textSecondary,fontSize:12},
  update:{backgroundColor:C.primary,borderRadius:R.md,padding:S.md,alignItems:"center"} as const,updateText:{color:"#fff",fontWeight:"800"},
 historyRow:{paddingVertical:S.md,borderTopWidth:1,borderTopColor:C.border,flexDirection:"row",alignItems:"center"} as const,rowTitle:{fontWeight:"700",color:C.text},
- historyBox:{borderTopWidth:1,borderColor:C.border,paddingTop:S.sm} as const,historyToggle:{color:C.primary,fontWeight:"700"},historyItem:{paddingVertical:S.xs},historyDate:{color:C.text,fontSize:12,fontWeight:"700"},historyNote:{color:C.textSecondary,fontSize:12,marginTop:2},
- previewOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:C.background,zIndex:10} as const,previewBar:{padding:S.md,flexDirection:"row",justifyContent:"space-between",alignItems:"center"} as const,previewTitle:{fontWeight:"800",color:C.text}
+ historyBox:{borderTopWidth:1,borderColor:C.border,paddingTop:S.sm} as const,historyToggle:{color:C.primary,fontWeight:"700"},historyItem:{paddingVertical:S.xs},historyDate:{color:C.text,fontSize:12,fontWeight:"700"},historyNote:{color:C.textSecondary,fontSize:12,marginTop:2}
 });
