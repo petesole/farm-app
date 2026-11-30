@@ -133,9 +133,9 @@ export default function JobsAppScreen(){
      </View>
     </View>
     <View style={s.card}>
-      <Text style={s.section}>Filter jobs</Text>
+      <View style={s.filterHeader}><Text style={s.section}>Filter jobs</Text><Pressable onPress={()=>setFilters(emptyFilters())} style={s.clearFilters}><Text style={s.clearFiltersText}>Clear filters</Text></Pressable></View>
       <JsplSearchCombo label="Crop" selector="crop" value={filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder="Choose crop"/>
-      <JsplSearchCombo label="Trace / field" selector="trace" value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All traces")} placeholder="Choose trace"/>
+      <JsplSearchCombo label="Trace code" selector="trace" value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder="Choose trace code"/>
       <JsplSearchCombo label="Job" selector="product" value={filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder="Choose job"/>
       <JsplSearchCombo label="Hectares" selector="product" value={filters.hectares} onChange={v=>setFilter("hectares",String(v??"all"))} options={options(hectareOptions,"All areas")} placeholder="Choose area"/>
     </View>
@@ -151,12 +151,12 @@ export default function JobsAppScreen(){
     <Text style={s.count}>{report.rows.length} jobs · Fuel plan {fmt(report.rows.reduce((sum,r)=>sum+(r.fuelPlanned??0),0))} L · {report.unknownHours?report.unknownHours+" without a machine rate · ":""}{fmt(report.progress??0,0)}% of hectares reported</Text>
     {loading&&<ActivityIndicator color={C.primary}/>}
     {report.rows.map(row=><View key={row.id} style={s.jobCard}>
-      <View style={s.jobHead}><View style={{flex:1}}><Text style={s.jobTitle}>{row.job}</Text><Text style={s.jobMeta}>{row.crop} · {row.trace}</Text></View>
+      <View style={s.jobHead}><View style={{flex:1}}><Text style={s.jobTitle}>{row.job}</Text><Text style={s.jobMeta}>{row.crop} · Trace {row.trace}</Text></View>
        <Text style={[s.badge,row.completed&&s.badgeDone]}>{row.completed?"Completed":"In progress"}</Text></View>
       <View style={s.jobStats}><Text style={s.statText}>Plan {fmt(row.plan)} ha</Text><Text style={s.statText}>Done {fmt(row.done)} ha</Text><Text style={s.statText}>Left {fmt(row.balance)} ha</Text></View>
       <View style={s.jobStats}><Text style={s.statText}>Machine hours {row.plannedHours===null?"Not set":fmt(row.plannedHours)+" plan · "+fmt(row.doneHours??0)+" done · "+fmt(Math.max(0,(row.plannedHours??0)-(row.doneHours??0)))+" left"}</Text><Text style={s.statText}>Fuel plan {fmt(row.fuelPlanned??0)} L</Text></View>
       <ProgressHistory jobId={row.id} entries={entries}/>
-      {row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
+      {row.plan<=0?<Text style={s.hint}>No hectares remaining to report for this selected operation.</Text>:row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
        <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
     </View>)}
     {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{jobs.length?"No jobs match these filters.":"No weekly jobs on this phone. Connect to Wi-Fi to download the plan."}</Text></View>}
@@ -183,6 +183,7 @@ const s=StyleSheet.create({
  title:{fontSize:24,fontWeight:"800",color:C.text} as const,sub:{color:C.textSecondary,marginTop:3} as const,
  card:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md,gap:S.sm} as const,
  section:{fontWeight:"800",fontSize:16,color:C.text} as const,hint:{color:C.textSecondary,fontSize:13,marginTop:4} as const,
+ filterHeader:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:S.sm} as const,clearFilters:{paddingVertical:S.xs,paddingHorizontal:S.sm} as const,clearFiltersText:{color:C.primary,fontWeight:"700",fontSize:12} as const,
  status:{flexDirection:"row",alignItems:"center",gap:S.sm,backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md} as const,
  statusText:{color:C.text,fontWeight:"700",flex:1} as const,refresh:{padding:S.sm} as const,refreshText:{color:C.primary,fontWeight:"700"} as const,
  notice:{color:C.textSecondary,fontSize:13} as const,staff:{alignSelf:"flex-end",padding:S.sm} as const,staffText:{color:C.primary,fontWeight:"700"} as const,
