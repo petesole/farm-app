@@ -36,6 +36,25 @@ jobs:
             exit 1
           fi
 
+      - name: Remove duplicate import created by the merge
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("app/(tabs)/home/fuel_weekly_plan.tsx")
+          target = 'import { labourExportXLSX } from "@/lib/labour-xlsx-export";'
+          lines = path.read_text().splitlines()
+          seen = False
+          merged = []
+          for line in lines:
+              if line == target:
+                  if seen:
+                      continue
+                  seen = True
+              merged.append(line)
+          path.write_text("\n".join(merged) + "\n")
+          PY
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
