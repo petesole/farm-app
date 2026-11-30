@@ -59,7 +59,7 @@ export function JsplSearchCombo({ label, selector, options, value, onChange,
 }
 const styles = StyleSheet.create({
   wrapper: { gap: jsplSpacing.xs, zIndex: 2 },
-  compactInput: { minHeight: 32, height: 32, fontSize: 13 },
+  compactInput: { minWidth: 0, minHeight: 32, height: 32, fontSize: 13 },
   compactClear: { minHeight: 32, minWidth: 30 },
   popover: { position: 'absolute', left: 0, right: 0, top: '100%', zIndex: 4 },
   label: { fontSize: jsplType.body, fontWeight: '600', color: jsplColors.text },
