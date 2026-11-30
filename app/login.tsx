@@ -25,9 +25,8 @@ function landingForRole(roleName: string) {
   const r = norm(roleName);
 
   if (r === "admin") return "/(tabs)/main-dashboard";
-  if (r === "sprayer") return "/sprayer";
-  if (r === "buyer" || r === "driver" || r === "workshop") return "/(tabs)/stock-dashboard";
-  if (r === "stock") return "/(tabs)/stock-dashboard";
+  if (r === "operations") return "/(tabs)/jobs-app";
+  if (r === "stock") return "/(tabs)/stock-test";
   if (r === "manager") return "/(tabs)/fuel";
   if (r === "rainfall") return "/rainfall-entry";
   if (r === "labour") return "/(tabs)/labour";
@@ -74,15 +73,17 @@ export default function LoginScreen() {
       }
       const roles = (access || []).map((r: string) => norm(r));
       try { if((await stockRequest("?stock_access=1")).access?.is_stock)roles.push("stock"); } catch { /* Existing assigned modules keep their access when Stock is unavailable. */ }
-      if (!roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "stock", "pastel"].includes(r))) {
+      const { data: jobsAccess, error: jobsAccessError } = await supabase.rpc("jobs_app_can_access");
+      const canUseJobsApp = !jobsAccessError && jobsAccess === true;
+      const hasFarmingRole = roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "stock", "pastel"].includes(r));
+      if (!hasFarmingRole && !canUseJobsApp) {
         await supabase.auth.signOut();
         setStatus("Your account has no assigned Farm Management role.");
         return;
       }
       const role =
-        ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "scouting", "scout", "scouter", "viewer", "stock", "pastel"]
-          .find((r) => roles.includes(r)) || roles[0];
-      if(role==="sprayer")await verifyPhoneAccess();
+        ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "scouting", "scout", "scouter", "stock", "pastel"]
+          .find((r) => roles.includes(r)) || (canUseJobsApp ? "operations" : roles[0]);
       await AsyncStorage.setItem(
         "app_user",
         JSON.stringify({ user_id: auth.user.id, username: auth.user.email, role })
