@@ -1,5 +1,6 @@
 import { supabase } from "../../supabase";
 import {stockRequest} from "@/utils/stock-workflow";
+import {resolveJobsAppAccess} from "@/lib/jobs-app-offline";
 import { Redirect, Tabs, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
@@ -14,12 +15,20 @@ export default function TabsLayout() {
   const [canStock, setCanStock] = useState(false);
   const [canIrrigation, setCanIrrigation] = useState(false);
   const [canPastel, setCanPastel] = useState(false);
+  const [canJobs, setCanJobs] = useState(false);
 
   useEffect(() => {
     let alive = true;
 
     async function checkAuth() {
       try {
+        const jobsRole = await resolveJobsAppAccess();
+        if (!alive) return;
+        if (!jobsRole.serverVerified && jobsRole.allowed) {
+          setCanJobs(true);
+          setLoggedIn(true);
+          return;
+        }
         // A cached UI role is not proof of authentication.
         const { data: session, error: userError } = await supabase.auth.getUser();
         if (!alive) return;
@@ -31,6 +40,7 @@ export default function TabsLayout() {
         if (!alive) return;
         const assigned = !rolesError && Array.isArray(roles) ? roles.map((r: string) => String(r).trim().toLowerCase()) : [];
         const admin = assigned.includes('admin');
+        const jobsAccess = jobsRole.serverVerified && jobsRole.allowed;
         const fuelAccess = admin || assigned.includes('manager') || assigned.includes('fuel');
         const labourAccess = admin || assigned.includes('manager') || assigned.includes('labour');
         const irrigationAccess = admin || assigned.includes('irrigation');
@@ -44,7 +54,8 @@ export default function TabsLayout() {
         setCanLabour(labourAccess);
         setCanIrrigation(irrigationAccess);
         setCanPastel(pastelAccess);
-        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || pastelAccess);
+        setCanJobs(jobsAccess);
+        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || pastelAccess || jobsAccess);
       } catch {
         if (!alive) return;
         setLoggedIn(false);
@@ -76,6 +87,10 @@ export default function TabsLayout() {
     return <Redirect href="/irrigation_main_dashboard" />;
   }
 
+  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
+    return <Redirect href="/jobs-app" />;
+  }
+
   if (canLabour && !isAdmin && !canFuel && !canStock && !canIrrigation && pathname !== "/labour") {
     return <Redirect href="/labour" />;
   }
@@ -92,9 +107,12 @@ export default function TabsLayout() {
   }
 
   return (
-    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canPastel && !canFuel && !canLabour && !canStock && !canIrrigation ? "pastel-dashboard" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-test"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
+    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canJobs ? "jobs-app" : canPastel && !canFuel && !canLabour && !canStock && !canIrrigation ? "pastel-dashboard" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-test"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
       <Tabs.Screen name="home" options={{ href: null }} />
       <Tabs.Screen name="control-panel" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app-update" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app-staff" options={{ href: null }} />
       <Tabs.Screen name="companies" options={{ href: null }} />
       <Tabs.Screen name="vehicle-management" options={{ href: null }} />
       <Tabs.Screen name="vehicle-detail" options={{ href: null }} />

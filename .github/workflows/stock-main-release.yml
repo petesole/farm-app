@@ -20,6 +20,10 @@ on:
       - 'components/jspl/LabourSeasonReport.tsx'
       - 'utils/labour-season-report.ts'
       - 'app/(tabs)/main-dashboard.tsx'
+      - 'app/(tabs)/jobs-app*.tsx'
+      - 'lib/jobs-*.ts'
+      - 'supabase/migrations/*_jobs_app_progress.sql'
+      - 'tests/jobs-progress.cjs'
       - 'app/(tabs)/irrigation_main_dashboard.tsx'
       - 'app/(tabs)/home/irrigation/**'
       - 'utils/irrigation-access.ts'
@@ -40,6 +44,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix tests/stock-workflow --no-audit --no-fund
+      - run: node tests/jobs-progress.cjs
+      - run: node tests/stock-workflow/jobs-app.cjs
       - run: node tests/stock-workflow/run.cjs
       - run: node tests/stock-workflow/equipment-fuel.cjs
       - run: node tests/stock-workflow/browser-deployment.cjs
