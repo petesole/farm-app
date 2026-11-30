@@ -46,3 +46,5 @@ const login=fs.readFileSync(path.resolve(__dirname,"../app/login.tsx"),"utf8");
 assert(login.includes('supabase.rpc("jobs_app_can_access")'),"Login checks the server-side Jobs App assignment");
 assert(login.includes('return "/(tabs)/jobs-app"'),"Jobs App-only users land on Operations after login");
 console.log("Jobs App progress and Wi-Fi tests passed.");
+
+require("./jobs-network.cjs");

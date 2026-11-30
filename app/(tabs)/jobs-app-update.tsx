@@ -1,10 +1,10 @@
 import {useEffect,useState} from "react";
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {Redirect,router,useLocalSearchParams} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
 import {displayJsplDate} from "@/utils/jspl-input";
-import {summarizeJobs,type PlannedJob} from "@/lib/jobs-progress";
+import {summarizeJobs,jobsConnectionAllowed,type PlannedJob} from "@/lib/jobs-progress";
 import {queueJobsProgress,readJobsStore,refreshJobsWeek,resolveJobsAppAccess,subscribeToJobsNetwork} from "@/lib/jobs-app-offline";
 
 export default function JobsAppUpdateScreen(){
@@ -21,7 +21,7 @@ export default function JobsAppUpdateScreen(){
   setPlan(current);
   if(current){const summary=summarizeJobs([current],store.weeks[week]?.progress??[],week).rows[0];const left=summary?.balance??current.hectares;setBalance(left);setAmount("");}
  })().catch(e=>{if(live)setError(e instanceof Error?e.message:String(e));});return()=>{live=false;};},[job,week]);
- useEffect(()=>{let active=true;let sub:{remove:()=>void}|undefined;void subscribeToJobsNetwork(state=>{if(state.isConnected&&state.type==="WIFI"&&week)void refreshJobsWeek(week);}).then(next=>{if(active)sub=next;else next.remove();});return()=>{active=false;sub?.remove();};},[week]);
+ useEffect(()=>{let active=true;let sub:{remove:()=>void}|undefined;void subscribeToJobsNetwork(state=>{if(week&&jobsConnectionAllowed(state,Platform.OS))void refreshJobsWeek(week).catch(()=>{});}).then(next=>{if(active)sub=next;else next.remove();}).catch(()=>{});return()=>{active=false;sub?.remove();};},[week]);
  async function save(complete:boolean){
   if(!plan||!week||busy)return;
   const value=complete?balance:Number(amount);
@@ -32,8 +32,8 @@ export default function JobsAppUpdateScreen(){
    await queueJobsProgress(plan,week,value,complete,note);
    const result=await refreshJobsWeek(week);
    if(result.online&&!result.store.pending.some(p=>p.week===week)){
-    setSaved("Progress synced on Wi-Fi.");router.back();
-   }else setSaved("Saved on this phone. It will sync when Wi-Fi is available.");
+    setSaved("Progress synced.");router.back();
+   }else setSaved(Platform.OS === "web" ? "Saved in this browser. Reconnect to sync." : "Saved on this phone. It will sync when Wi-Fi is available.");
   }catch(e){setError("The report is saved on this phone but has not synced. "+(e instanceof Error?e.message:String(e)));}
   finally{setBusy(false);}
  }
@@ -50,7 +50,7 @@ export default function JobsAppUpdateScreen(){
    {!!error&&<Text style={s.error}>{error}</Text>}{!!saved&&<Text style={s.saved}>{saved}</Text>}
    <Pressable disabled={busy} onPress={()=>void save(false)} style={[s.primary,busy&&s.disabled]}><Text style={s.primaryText}>{busy?"Saving…":"Save progress"}</Text></Pressable>
    <Pressable disabled={busy} onPress={()=>void save(true)} style={[s.complete,busy&&s.disabled]}><Text style={s.completeText}>Mark completed · {balance.toFixed(2)} ha</Text></Pressable>
-   <Text style={s.hint}>Reports save to this phone immediately. They sync to the system over Wi-Fi and wait safely when you are offline or on mobile data.</Text>
+   <Text style={s.hint}>{Platform.OS === "web" ? "Reports save in this browser and sync when online." : "Reports save to this phone immediately. They sync on Wi-Fi."}</Text>
   </View>
  </ScrollView>;
 }
