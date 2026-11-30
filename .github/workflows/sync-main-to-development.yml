@@ -29,7 +29,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main development
-          if ! git merge --no-commit --no-ff origin/main; then
+          # Main is authoritative for conflicting hunks; development-only commits and files remain.
+          if ! git merge --no-commit --no-ff -X theirs origin/main; then
             echo "::error::Cannot automatically merge main into development. Resolve conflicts on development; no changes were pushed."
             git status --short
             exit 1
