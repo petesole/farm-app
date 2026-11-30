@@ -20,7 +20,7 @@ export function summarizeJobs(jobs:PlannedJob[], entries:ProgressEntry[], week:s
    const plannedHours=j.hours===null||j.hectares<=0?null:j.hours*plan/j.hectares;
    const doneHours=plannedHours===null?null:(plan?plannedHours*done/plan:0);
    return {...j,plan,done,balance:plan-done,plannedHours,doneHours,completed:weekEntries.some(e=>e.complete===true)||(plan>0&&done>=plan)};
- }).filter(j=>j.plan>0).sort((a,b)=>a.crop.localeCompare(b.crop)||a.trace.localeCompare(b.trace)||a.job.localeCompare(b.job));
+ }).sort((a,b)=>a.crop.localeCompare(b.crop)||a.trace.localeCompare(b.trace)||a.job.localeCompare(b.job));
  const plan=rows.reduce((s,r)=>s+r.plan,0),done=rows.reduce((s,r)=>s+r.done,0);
  const hours=rows.reduce((s,r)=>s+(r.plannedHours??0),0),doneHours=rows.reduce((s,r)=>s+(r.doneHours??0),0);
  return {rows,plan,done,balance:plan-done,progress:plan?100*done/plan:null,hours,doneHours,remainingHours:hours-doneHours,
