@@ -32,6 +32,8 @@ type IssueRow = {
   fuel_issue_date: string;
   fuel_issued: number;
   notes: string | null;
+  outgrower_tracecode_id: number | null;
+  outgrower_tracecode?: { tracecode_name: string | null } | null;
   vehicle?: { vehicle_name: string | null } | null;
   fuel_allocation?: AllocationRow[] | null;
 };
@@ -58,6 +60,8 @@ export default function FuelReportDayScreen() {
           fuel_issue_date,
           fuel_issued,
           notes,
+          outgrower_tracecode_id,
+          outgrower_tracecode:tracecode!fuel_issue_outgrower_tracecode_id_fkey(tracecode_name),
           vehicle:vehicle_id(vehicle_name),
           fuel_allocation(
             fuel_allocated,
@@ -77,6 +81,8 @@ export default function FuelReportDayScreen() {
             fuel_issue_date: String(i.fuel_issue_date),
             fuel_issued: Number(i.fuel_issued ?? 0),
             notes: i.notes ?? null,
+            outgrower_tracecode_id: i.outgrower_tracecode_id == null ? null : Number(i.outgrower_tracecode_id),
+            outgrower_tracecode: i.outgrower_tracecode ?? null,
             vehicle: i.vehicle ?? null,
             fuel_allocation: Array.isArray(i.fuel_allocation)
               ? i.fuel_allocation.map((a: any) => ({
@@ -116,10 +122,11 @@ export default function FuelReportDayScreen() {
         (aa, r) => aa + Number(r.fuel_allocated || 0),
         0
       );
-      return a + alloc;
+      const directOutgrower = i.outgrower_tracecode_id !== null ? i.fuel_issued : 0;
+      return a + Math.min(Number(i.fuel_issued || 0), alloc + directOutgrower);
     }, 0);
 
-    const unallocated = totalIssued - totalAllocated;
+    const unallocated = Math.max(0, totalIssued - totalAllocated);
 
     return { totalIssued, totalAllocated, unallocated };
   }, [issues]);
@@ -153,7 +160,7 @@ export default function FuelReportDayScreen() {
           <ThemedView style={styles.card}>
             <ThemedText type="subtitle">Totals</ThemedText>
             <ThemedText>Issued: {formatNum(totals.totalIssued)} L</ThemedText>
-            <ThemedText>Allocated: {formatNum(totals.totalAllocated)} L</ThemedText>
+            <ThemedText>Assigned: {formatNum(totals.totalAllocated)} L</ThemedText>
             <ThemedText>Unallocated: {formatNum(totals.unallocated)} L</ThemedText>
           </ThemedView>
 
@@ -171,14 +178,20 @@ export default function FuelReportDayScreen() {
                   (a, r) => a + Number(r.fuel_allocated || 0),
                   0
                 );
-                const unalloc =
-                  Number(issue.fuel_issued || 0) - allocTotal;
+                const isDirectOutgrower = issue.outgrower_tracecode_id !== null;
+                const assigned = Math.min(
+                  Number(issue.fuel_issued || 0),
+                  allocTotal + (isDirectOutgrower ? Number(issue.fuel_issued || 0) : 0)
+                );
+                const unalloc = Math.max(0, Number(issue.fuel_issued || 0) - assigned);
 
                 return (
                   <ThemedView key={issue.fuel_issue_id} style={styles.issueBlock}>
                     <ThemedText style={styles.issueTitle}>
                       Issue #{issue.fuel_issue_id} •{" "}
-                      {issue.vehicle?.vehicle_name ?? "Vehicle?"}
+                      {issue.outgrower_tracecode_id !== null
+                        ? issue.outgrower_tracecode?.tracecode_name ?? "Outgrower"
+                        : issue.vehicle?.vehicle_name ?? "Vehicle?"}
                     </ThemedText>
 
                     {/* Only the issued amount is red */}
@@ -188,7 +201,7 @@ export default function FuelReportDayScreen() {
                         {formatNum(issue.fuel_issued)} L
                       </ThemedText>
                       {"  •  "}
-                      Alloc: {formatNum(allocTotal)} L
+                      Assigned: {formatNum(assigned)} L
                       {"  •  "}
                       Unalloc: {formatNum(unalloc)} L
                     </ThemedText>
@@ -199,30 +212,34 @@ export default function FuelReportDayScreen() {
                       </ThemedText>
                     ) : null}
 
-                    <ThemedView style={styles.allocHeader}>
-                      <ThemedText style={[styles.allocCell, styles.bold]}>
-                        Tracecode
-                      </ThemedText>
-                      <ThemedText style={[styles.allocCell, styles.bold]}>
-                        Job
-                      </ThemedText>
-                      <ThemedText
-                        style={[styles.allocCell, styles.bold, styles.right]}
-                      >
-                        Alloc (L)
-                      </ThemedText>
-                    </ThemedView>
-
-                    {allocRows.length === 0 ? (
+                    {isDirectOutgrower ? (
                       <ThemedText style={styles.muted}>
-                        No allocations for this issue.
+                        Direct to outgrower: {issue.outgrower_tracecode?.tracecode_name ?? "Outgrower"} · {formatNum(issue.fuel_issued)} L
                       </ThemedText>
                     ) : (
-                      allocRows.map((aRow, idx) => (
-                        <ThemedView key={idx} style={styles.allocRow}>
-                          <ThemedText style={styles.allocCell} numberOfLines={1}>
-                            {aRow.tracecode?.tracecode_name ?? "-"}
+                      <>
+                        <ThemedView style={styles.allocHeader}>
+                          <ThemedText style={[styles.allocCell, styles.bold]}>
+                            Tracecode
                           </ThemedText>
+                          <ThemedText style={[styles.allocCell, styles.bold]}>
+                            Job
+                          </ThemedText>
+                          <ThemedText style={[styles.allocCell, styles.bold, styles.right]}>
+                            Alloc (L)
+                          </ThemedText>
+                        </ThemedView>
+
+                        {allocRows.length === 0 ? (
+                          <ThemedText style={styles.muted}>
+                            No allocations for this issue.
+                          </ThemedText>
+                        ) : (
+                          allocRows.map((aRow, idx) => (
+                            <ThemedView key={idx} style={styles.allocRow}>
+                              <ThemedText style={styles.allocCell} numberOfLines={1}>
+                                {aRow.tracecode?.tracecode_name ?? "-"}
+                              </ThemedText>
                           <ThemedText style={styles.allocCell} numberOfLines={1}>
                             {aRow.vehicle_job?.vehicle_job_name ?? "-"}
                           </ThemedText>
@@ -233,7 +250,9 @@ export default function FuelReportDayScreen() {
                             {formatNum(aRow.fuel_allocated)}
                           </ThemedText>
                         </ThemedView>
-                      ))
+                          ))
+                        )}
+                      </>
                     )}
                   </ThemedView>
                 );
