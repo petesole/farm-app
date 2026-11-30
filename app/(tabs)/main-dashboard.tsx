@@ -28,7 +28,7 @@ export default function MainDashboard() {
   if (!verified) return <Redirect href="/(tabs)/fuel" />;
   return (
     <ScrollView showsVerticalScrollIndicator contentContainerStyle={{ flexGrow: 1, backgroundColor: C.background, padding: S.xl, paddingBottom: S.xl }}>
-      <JsplModuleHeader title="Main Dashboard" subtitle="John Sole (Private) Limited � Farm Management" />
+      <JsplModuleHeader showVersion title="Main Dashboard" subtitle="John Sole (Private) Limited · Farm Management" />
       <Text style={{ fontSize: 19, fontWeight: "700", color: C.text, marginBottom: S.xl }}>Select a module</Text>
       <View style={{ flexDirection: compact ? "column" : "row", flexWrap: compact ? "nowrap" : "wrap", gap: S.lg }}>
         <View style={tileStyle}><JsplDashboardButton title="Trace" description="TraceCode management" onPress={() => router.push("/(tabs)/field-dashboard")} /></View>
