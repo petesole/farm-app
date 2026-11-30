@@ -27,6 +27,7 @@ export default function FuelIssueEdit(){
   const loadFailure=a.error??b.error??c.error;
   if(loadFailure){
    setLoadError(loadFailure.message);
+   setError(loadFailure.message);
    setIssues([]);
    setLoading(false);
    return;
