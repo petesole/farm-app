@@ -100,6 +100,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="vehicle-detail" options={{ href: null }} />
       <Tabs.Screen name="vehicle-types" options={{ href: null }} />
       <Tabs.Screen name="vehicle-type-edit" options={{ href: null }} />
+      <Tabs.Screen name="vehicle-job-management" options={{ href: null }} />
+      <Tabs.Screen name="vehicle-job-detail" options={{ href: null }} />
       <Tabs.Screen name="fields-control" options={{ href: null }} />
       <Tabs.Screen name="field-control-list" options={{ href: null }} />
       <Tabs.Screen name="field-control-detail" options={{ href: null }} />
