@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {ActivityIndicator,Pressable,ScrollView,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {Redirect,router,useLocalSearchParams} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
@@ -54,7 +54,7 @@ export default function JobsAppUpdateScreen(){
   </View>
  </ScrollView>;
 }
-const s={
+const s=StyleSheet.create({
  page:{padding:S.lg,backgroundColor:C.background,flexGrow:1,gap:S.md} as const,center:{flex:1,justifyContent:"center"} as const,
  card:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.lg,gap:S.sm} as const,
  title:{fontSize:20,fontWeight:"800",color:C.text},meta:{color:C.textSecondary},stats:{borderTopWidth:1,borderColor:C.border,marginTop:S.sm,paddingTop:S.sm,gap:S.xs} as const,stat:{color:C.text,fontWeight:"700"},
@@ -62,4 +62,4 @@ const s={
  primary:{backgroundColor:C.primary,borderRadius:R.md,padding:S.md,alignItems:"center"} as const,primaryText:{color:"#fff",fontWeight:"800"},
  complete:{backgroundColor:C.surface,borderWidth:1,borderColor:C.primary,borderRadius:R.md,padding:S.md,alignItems:"center"} as const,completeText:{color:C.primary,fontWeight:"800"},
  disabled:{opacity:.6},hint:{color:C.textSecondary,fontSize:12},error:{color:C.danger},saved:{color:C.primary,fontWeight:"700"}
-};
+});

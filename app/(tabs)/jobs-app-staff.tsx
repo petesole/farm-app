@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState} from "react";
-import {ActivityIndicator,Pressable,ScrollView,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import {Redirect,useFocusEffect} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
@@ -35,10 +35,10 @@ export default function JobsAppStaffScreen(){
   </View>
  </ScrollView>;
 }
-const s={page:{padding:S.lg,backgroundColor:C.background,flexGrow:1,gap:S.md} as const,center:{flex:1,justifyContent:"center"} as const,
+const s=StyleSheet.create({page:{padding:S.lg,backgroundColor:C.background,flexGrow:1,gap:S.md} as const,center:{flex:1,justifyContent:"center"} as const,
  card:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.lg,gap:S.md} as const,title:{fontSize:18,fontWeight:"800",color:C.text},
  hint:{color:C.textSecondary,fontSize:13},input:{backgroundColor:C.background,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md,color:C.text},
  buttons:{flexDirection:"row",gap:S.sm} as const,primary:{backgroundColor:C.primary,borderRadius:R.md,padding:S.md} as const,primaryText:{color:"#fff",fontWeight:"800"},
  secondary:{borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md} as const,secondaryText:{color:C.text,fontWeight:"700"},
  row:{borderTopWidth:1,borderColor:C.border,paddingVertical:S.sm,flexDirection:"row",justifyContent:"space-between"} as const,email:{color:C.text},enabled:{color:C.primary,fontWeight:"700"},error:{color:C.danger}
-};
+});

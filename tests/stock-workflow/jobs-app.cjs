@@ -42,7 +42,9 @@ async function testJobsApp(){
  await db.query("delete from public.fuel_weekly_selected_job where week_start=$1::date",["2026-11-30"]);
  const historical=await db.query("select public.jobs_app_week_data($1::date) data",["2026-11-30"]);check(historical.rows[0].data.jobs[0].job==="Spraying"&&historical.rows[0].data.jobs[0].hectares===2,"Saved report retains its weekly job snapshot after the fuel plan changes");
  const retainedIndex=await db.query("select public.jobs_app_week_index() data");check(retainedIndex.rows[0].data[0].jobs===1,"Weekly history retains jobs after the selected plan is removed");
+ await db.exec("select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false)");
  await db.query("select jobs_app_assign_staff($1::uuid,false)",["10000000-0000-0000-0000-000000000002"]);
+ await db.exec("select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false)");
  const disabled=await db.query("select public.jobs_app_can_access() allowed");check(disabled.rows[0].allowed===false,"Disabled operator loses Jobs App access");
  await rejects(()=>db.query("select public.jobs_app_sync_progress($1::jsonb)",[JSON.stringify([{...progress,id:"jobprogress-disabled"}])]),/Jobs App access required/,"Disabled operator cannot sync new reports");
  await db.close();return passed;

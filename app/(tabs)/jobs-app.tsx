@@ -1,6 +1,6 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import {useCallback,useEffect,useMemo,useState} from "react";
-import {ActivityIndicator,Alert,Platform,Pressable,ScrollView,Text,View} from "react-native";
+import {ActivityIndicator,Alert,Platform,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {Redirect,router,useFocusEffect} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
@@ -172,7 +172,7 @@ function ProgressHistory({jobId,entries}:{jobId:string;entries:ProgressEntry[]})
   </View>)}
  </View>;
 }
-const s={
+const s=StyleSheet.create({
  page:{padding:S.lg,backgroundColor:C.background,flexGrow:1,gap:S.md} as const,
  titleRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:S.md} as const,
  title:{fontSize:24,fontWeight:"800",color:C.text} as const,sub:{color:C.textSecondary,marginTop:3} as const,
@@ -196,4 +196,4 @@ const s={
 historyRow:{paddingVertical:S.md,borderTopWidth:1,borderTopColor:C.border,flexDirection:"row",alignItems:"center"} as const,rowTitle:{fontWeight:"700",color:C.text},
  historyBox:{borderTopWidth:1,borderColor:C.border,paddingTop:S.sm} as const,historyToggle:{color:C.primary,fontWeight:"700"},historyItem:{paddingVertical:S.xs},historyDate:{color:C.text,fontSize:12,fontWeight:"700"},historyNote:{color:C.textSecondary,fontSize:12,marginTop:2},
  previewOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:C.background,zIndex:10} as const,previewBar:{padding:S.md,flexDirection:"row",justifyContent:"space-between",alignItems:"center"} as const,previewTitle:{fontWeight:"800",color:C.text}
-};
+});
