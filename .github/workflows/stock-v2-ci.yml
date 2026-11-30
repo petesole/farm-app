@@ -20,7 +20,9 @@ jobs:
         run: node tests/jobs-progress.cjs
       - name: Install integrated database test dependencies
         run: npm ci --prefix tests/stock-workflow --no-audit --no-fund
-      - name: ERP regression and Jobs App database integration tests
+      - name: Jobs App Supabase workflow integration tests
+        run: node tests/stock-workflow/jobs-app.cjs
+      - name: ERP regression tests
         run: npm test --prefix tests/stock-workflow
       - name: JSPL ERP screen and date regression tests
         run: node scripts/test-erp-ui-rules.cjs
