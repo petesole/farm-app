@@ -23,7 +23,7 @@ async function testJobsApp(){
   insert into public.fuel_weekly_selected_job values('2026-11-30',1,2,10,1);
   insert into public.fuel_weekly_approval values('2026-11-30',1,2,10,1,2,.5,40,2,10,true);
  `);
- await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261130120000_jobs_app_progress.sql"),"utf8"));
+ await db.exec(fs.readFileSync(path.join(root,"supabase/migrations/20261130041201_jobs_app_progress.sql"),"utf8"));
  await db.exec("select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false)");
  await db.query("select public.jobs_app_assign_staff($1::uuid,true)",["10000000-0000-0000-0000-000000000002"]);
  await db.exec("select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false)");
