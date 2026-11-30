@@ -154,5 +154,6 @@ const root=require('path').resolve(__dirname,'../..');
  if(fs.existsSync(root+'/app/sprayer.tsx'))passed+=await require('./phone-offline.cjs').testPhoneOffline(db,admin);
  passed+=await require('./ui.cjs').testUI(db,admin,stock);
  require('./sheet.cjs');passed++;
+ passed+=await require("./jobs-app.cjs").testJobsApp();
  console.log(passed+' checks passed');await db.close();
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -8,7 +8,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +16,12 @@ jobs:
           node-version: '20'
           cache: npm
       - run: npm ci
+      - name: Jobs App offline progress unit tests
+        run: node tests/jobs-progress.cjs
+      - name: Install integrated database test dependencies
+        run: npm ci --prefix tests/stock-workflow --no-audit --no-fund
+      - name: ERP regression and Jobs App database integration tests
+        run: npm test --prefix tests/stock-workflow
       - name: JSPL ERP screen and date regression tests
         run: node scripts/test-erp-ui-rules.cjs
       - name: Full ERP TypeScript check (all modules)

@@ -1,0 +1,199 @@
+import MaterialIcons from "@expo/vector-icons/MaterialIcons";
+import {useCallback,useEffect,useMemo,useState} from "react";
+import {ActivityIndicator,Alert,Platform,Pressable,ScrollView,Text,View} from "react-native";
+import {Redirect,router,useFocusEffect} from "expo-router";
+import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
+import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
+import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
+import {displayJsplDate} from "@/utils/jspl-input";
+import {labourExportXLSX} from "@/lib/labour-xlsx-export";
+import {summarizeJobs,type PlannedJob,type ProgressEntry,wifiSyncAllowed} from "@/lib/jobs-progress";
+import {readJobsStore,refreshJobsWeek,resolveJobsAppAccess,subscribeToJobsNetwork,type JobsStore} from "@/lib/jobs-app-offline";
+import {supabase} from "@/supabase";
+
+const isoToday=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const monday=(value:string)=>{const d=new Date(value+"T00:00:00");d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const shiftWeek=(value:string,days:number)=>{const d=new Date(value+"T12:00:00");d.setDate(d.getDate()+days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const fmt=(value:number,dp=1)=>Number(value||0).toLocaleString(undefined,{minimumFractionDigits:dp,maximumFractionDigits:dp});
+const labelButton={borderWidth:1,borderColor:C.border,borderRadius:R.md,paddingHorizontal:S.md,paddingVertical:S.sm,backgroundColor:C.surface};
+type Filters={crop:string;trace:string;job:string;hectares:string};
+const emptyFilters=():Filters=>({crop:"all",trace:"all",job:"all",hectares:"all"});
+
+export default function JobsAppScreen(){
+ const [allowed,setAllowed]=useState<boolean|null>(null);
+ const [isAdmin,setIsAdmin]=useState(false);
+ const [week,setWeek]=useState(()=>monday(isoToday()));
+ const [store,setStore]=useState<JobsStore>({weeks:{},weekIndex:[],pending:[],lastSync:null});
+ const [filters,setFilters]=useState<Filters>(emptyFilters());
+ const [loading,setLoading]=useState(true);
+ const [message,setMessage]=useState("");
+ const [history,setHistory]=useState(false);
+ const [wifi,setWifi]=useState(false);
+ const [printPreview,setPrintPreview]=useState(false);
+
+ useEffect(()=>{let live=true;(async()=>{
+   const [access,network]=await Promise.all([resolveJobsAppAccess(),import("expo-network").then(n=>n.getNetworkStateAsync())]);
+   if(!live)return;
+   setIsAdmin(access.admin);setAllowed(access.allowed);setWifi(wifiSyncAllowed(network));
+  })().catch(()=>{if(live)setAllowed(false);});return()=>{live=false;};},[]);
+
+ const load=useCallback(async()=>{
+  setLoading(true);setMessage("");
+  try{
+   const cached=await readJobsStore();setStore(cached);
+   const result=await refreshJobsWeek(week);
+   setStore(result.store);setWifi(result.online);setMessage(result.online?"Synced on Wi-Fi.":result.store.pending.length?"Offline. Reports are saved and waiting for Wi-Fi.":"Offline. Showing the last downloaded jobs.");
+  }catch(error){const cached=await readJobsStore();setStore(cached);setMessage("Could not sync. Your reports remain saved on this phone. "+(error instanceof Error?error.message:String(error)));}
+  finally{setLoading(false);}
+ },[week]);
+ useFocusEffect(useCallback(()=>{if(allowed)void load();},[allowed,load]));
+ useEffect(()=>{
+  const sub=subscribeToJobsNetwork(state=>{const online=wifiSyncAllowed(state);setWifi(online);if(online&&allowed)void load();});
+  return()=>sub.remove();
+ },[allowed,load]);
+
+ const data=store.weeks[week]??{jobs:[],progress:[]};
+ const jobs=data.jobs as PlannedJob[],entries=data.progress as ProgressEntry[];
+ const matching=(skip:keyof Filters|null=null)=>jobs.filter(j=>
+  (skip==="crop"||filters.crop==="all"||j.crop===filters.crop)&&
+  (skip==="trace"||filters.trace==="all"||j.trace===filters.trace)&&
+  (skip==="job"||filters.job==="all"||j.job===filters.job)&&
+  (skip==="hectares"||filters.hectares==="all"||String(j.hectares)===filters.hectares));
+ const unique=(arr:string[])=>[...new Set(arr.filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+ const cropOptions=unique(matching("crop").map(j=>j.crop)).map(x=>({id:x,label:x}));
+ const traceOptions=unique(matching("trace").map(j=>j.trace)).map(x=>({id:x,label:x}));
+ const jobOptions=unique(matching("job").map(j=>j.job)).map(x=>({id:x,label:x}));
+ const hectareOptions=[...new Map(matching("hectares").map(j=>[String(j.hectares),{id:String(j.hectares),label:fmt(j.hectares,2)+" ha"}])).values()];
+ useEffect(()=>{
+  const allowedValues={
+   crop:new Set(matching("crop").map(j=>j.crop)),trace:new Set(matching("trace").map(j=>j.trace)),
+   job:new Set(matching("job").map(j=>j.job)),hectares:new Set(matching("hectares").map(j=>String(j.hectares)))
+  };
+  setFilters(current=>{
+   let changed=false;const next={...current};
+   (Object.keys(allowedValues) as (keyof Filters)[]).forEach(key=>{
+    if(next[key]!=="all"&&!allowedValues[key].has(next[key])){next[key]="all";changed=true;}
+   });
+   return changed?next:current;
+  });
+ },[jobs,filters]);
+ const report=useMemo(()=>summarizeJobs(jobs,entries,week,{
+  crop:filters.crop==="all"?undefined:filters.crop,trace:filters.trace==="all"?undefined:filters.trace,
+  job:filters.job==="all"?undefined:filters.job,hectares:filters.hectares==="all"?undefined:filters.hectares
+ }),[jobs,entries,week,filters]);
+ const weekLabel=displayJsplDate(week)+" – "+displayJsplDate(shiftWeek(week,6));
+ function setFilter(key:keyof Filters,value:string){setFilters(old=>({...old,[key]:value}));}
+ function exportExcel(){
+  if(Platform.OS!=="web"){Alert.alert("Excel export","Open the Jobs App on the web app to download the filtered .xlsx report.");return;}
+  const columns=[{label:"Crop",field:"crop"},{label:"Trace / field",field:"trace"},{label:"Job",field:"job"},{label:"Week start",field:"week"},
+   {label:"Planned ha",field:"plan"},{label:"Done ha",field:"done"},{label:"Remaining ha",field:"balance"},
+   {label:"Planned machine hours",field:"plannedHours"},{label:"Completed machine hours",field:"doneHours"},{label:"Fuel planned (L)",field:"fuelPlanned"}];
+  const rows=report.rows.map(r=>({crop:r.crop,trace:r.trace,job:r.job,week:r.week,plan:r.plan,done:r.done,balance:r.balance,plannedHours:r.plannedHours,doneHours:r.doneHours,fuelPlanned:r.fuelPlanned??0}));
+  rows.push({crop:"TOTAL",trace:"",job:"",week,plan:report.plan,done:report.done,balance:report.balance,plannedHours:report.hours,doneHours:report.doneHours,fuelPlanned:report.rows.reduce((sum,r)=>sum+(r.fuelPlanned??0),0)});
+  labourExportXLSX("Weekly_Job_Progress_"+week.replaceAll("-","_"),columns,rows);
+ }
+ function printReport(){
+  if(Platform.OS==="web"){setPrintPreview(true);setTimeout(()=>window.print(),100);}
+  else Alert.alert("Print report","Open the report in the web app to print it.");
+ }
+ if(allowed===null)return <View style={{flex:1,justifyContent:"center"}}><ActivityIndicator/></View>;
+ if(!allowed)return <Redirect href="/login"/>;
+ const historicalWeeks=store.weekIndex.filter(w=>w.week!==week).sort((a,b)=>b.week.localeCompare(a.week));
+ const pendingForWeek=store.pending.filter(p=>p.week===week).length;
+ const options=(values:{id:string;label:string}[],allLabel:string)=>[{id:"all",label:allLabel},...values];
+
+ return <ScrollView contentContainerStyle={s.page}>
+  <JsplModuleHeader title="Jobs App" showMain={isAdmin}/>
+  <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
+   <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
+  </View>
+  <View style={s.status}><MaterialIcons name={wifi?"wifi":"cloud-off"} size={20} color={wifi?C.primary:C.warning}/><Text style={s.statusText}>{wifi?"Wi-Fi connected":"Offline"+(pendingForWeek?" · "+pendingForWeek+" waiting to sync":" · cached data")}</Text>
+   <Pressable onPress={()=>void load()} style={s.refresh}><Text style={s.refreshText}>Refresh</Text></Pressable>
+  </View>
+  {!!message&&<Text style={s.notice}>{message}</Text>}
+  {isAdmin&&<Pressable onPress={()=>router.push("/(tabs)/jobs-app-staff")} style={s.staff}><Text style={s.staffText}>Manage Jobs App users</Text></Pressable>}
+  {history?<View style={s.card}>
+    <Text style={s.section}>Weekly history</Text><Text style={s.hint}>Previous weekly plans and saved progress reports. Downloaded weeks remain available offline.</Text>
+    {historicalWeeks.length===0&&<Text style={s.hint}>No previous weeks have been downloaded yet.</Text>}
+    {historicalWeeks.map(item=><Pressable key={item.week} onPress={()=>{setWeek(item.week);setHistory(false);setFilters(emptyFilters());}} style={s.historyRow}>
+      <View style={{flex:1}}><Text style={s.rowTitle}>{displayJsplDate(item.week)}</Text><Text style={s.hint}>{item.jobs} planned jobs · {item.reports} saved reports</Text></View>
+      <MaterialIcons name="chevron-right" size={24} color={C.primary}/>
+    </Pressable>)}
+   </View>:<>
+    <View style={s.card}>
+     <Text style={s.section}>Planning week</Text>
+     <View style={s.weekRow}><Pressable onPress={()=>{setWeek(v=>shiftWeek(v,-7));setFilters(emptyFilters());}} style={s.weekButton}><Text style={s.weekButtonText}>← Previous</Text></Pressable>
+      <View style={{alignItems:"center",flex:1}}><Text style={s.weekText}>{weekLabel}</Text><Pressable onPress={()=>{setWeek(monday(isoToday()));setFilters(emptyFilters());}}><Text style={s.currentWeek}>Current week</Text></Pressable></View>
+      <Pressable onPress={()=>{setWeek(v=>shiftWeek(v,7));setFilters(emptyFilters());}} style={s.weekButton}><Text style={s.weekButtonText}>Next →</Text></Pressable>
+     </View>
+    </View>
+    <View style={s.card}>
+      <Text style={s.section}>Filter jobs</Text>
+      <JsplSearchCombo label="Crop" selector="crop" value={filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder="Choose crop"/>
+      <JsplSearchCombo label="Trace / field" selector="trace" value={filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All traces")} placeholder="Choose trace"/>
+      <JsplSearchCombo label="Job" selector="product" value={filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder="Choose job"/>
+      <JsplSearchCombo label="Hectares" selector="product" value={filters.hectares} onChange={v=>setFilter("hectares",String(v??"all"))} options={options(hectareOptions,"All areas")} placeholder="Choose area"/>
+    </View>
+    <View style={s.metrics}>
+      <Metric label="Plan" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
+      <Metric label="Completed" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
+      <Metric label="Balance" value={fmt(report.balance)+" ha"} detail={fmt(report.remainingHours)+" machine hours"}/>
+    </View>
+    <View style={s.reportActions}>
+      <Pressable onPress={printReport} style={s.action}><Text style={s.actionText}>Print</Text></Pressable>
+      <Pressable onPress={exportExcel} style={s.primaryAction}><Text style={s.primaryActionText}>Export to Excel</Text></Pressable>
+    </View>
+    <Text style={s.count}>{report.rows.length} jobs · Fuel plan {fmt(report.rows.reduce((sum,r)=>sum+(r.fuelPlanned??0),0))} L · {report.unknownHours?report.unknownHours+" without a machine rate · ":""}{fmt(report.progress??0,0)}% of hectares reported</Text>
+    {loading&&<ActivityIndicator color={C.primary}/>}
+    {report.rows.map(row=><View key={row.id} style={s.jobCard}>
+      <View style={s.jobHead}><View style={{flex:1}}><Text style={s.jobTitle}>{row.job}</Text><Text style={s.jobMeta}>{row.crop} · {row.trace}</Text></View>
+       <Text style={[s.badge,row.completed&&s.badgeDone]}>{row.completed?"Completed":"In progress"}</Text></View>
+      <View style={s.jobStats}><Text style={s.statText}>Plan {fmt(row.plan)} ha</Text><Text style={s.statText}>Done {fmt(row.done)} ha</Text><Text style={s.statText}>Left {fmt(row.balance)} ha</Text></View>
+      <View style={s.jobStats}><Text style={s.statText}>Machine hours {row.plannedHours===null?"Not set":fmt(row.plannedHours)+" plan · "+fmt(row.doneHours??0)+" done · "+fmt(Math.max(0,(row.plannedHours??0)-(row.doneHours??0)))+" left"}</Text><Text style={s.statText}>Fuel plan {fmt(row.fuelPlanned??0)} L</Text></View>
+      <ProgressHistory jobId={row.id} entries={entries}/>
+      {row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
+       <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
+    </View>)}
+    {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{jobs.length?"No jobs match these filters.":"No weekly jobs on this phone. Connect to Wi-Fi to download the plan."}</Text></View>}
+   </>}
+  {printPreview&&<View style={s.previewOverlay}><View style={s.previewBar}><Text style={s.previewTitle}>Print preview · {weekLabel}</Text><Pressable onPress={()=>setPrintPreview(false)} style={s.action}><Text style={s.actionText}>Close</Text></Pressable></View></View>}
+ </ScrollView>;
+}
+function Metric({label,value,detail}:{label:string;value:string;detail:string}){return <View style={s.metric}><Text style={s.metricLabel}>{label}</Text><Text style={s.metricValue}>{value}</Text><Text style={s.metricDetail}>{detail}</Text></View>;}
+function ProgressHistory({jobId,entries}:{jobId:string;entries:ProgressEntry[]}){
+ const [expanded,setExpanded]=useState(false);
+ const rows=entries.filter(e=>e.jobId===jobId).slice().sort((a,b)=>b.date.localeCompare(a.date));
+ if(!rows.length)return null;
+ return <View style={s.historyBox}>
+  <Pressable onPress={()=>setExpanded(v=>!v)}><Text style={s.historyToggle}>{expanded?"Hide":"View"} progress reports ({rows.length})</Text></Pressable>
+  {expanded&&rows.map(item=><View key={item.id} style={s.historyItem}>
+   <Text style={s.historyDate}>{displayJsplDate(item.date)} · {fmt(item.hectares,2)} ha{item.complete?" · completed":""}</Text>
+   {!!item.note&&<Text style={s.historyNote}>{item.note}</Text>}
+  </View>)}
+ </View>;
+}
+const s={
+ page:{padding:S.lg,backgroundColor:C.background,flexGrow:1,gap:S.md} as const,
+ titleRow:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:S.md} as const,
+ title:{fontSize:24,fontWeight:"800",color:C.text} as const,sub:{color:C.textSecondary,marginTop:3} as const,
+ card:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md,gap:S.sm} as const,
+ section:{fontWeight:"800",fontSize:16,color:C.text} as const,hint:{color:C.textSecondary,fontSize:13,marginTop:4} as const,
+ status:{flexDirection:"row",alignItems:"center",gap:S.sm,backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md} as const,
+ statusText:{color:C.text,fontWeight:"700",flex:1} as const,refresh:{padding:S.sm} as const,refreshText:{color:C.primary,fontWeight:"700"} as const,
+ notice:{color:C.textSecondary,fontSize:13} as const,staff:{alignSelf:"flex-end",padding:S.sm} as const,staffText:{color:C.primary,fontWeight:"700"} as const,
+ weekRow:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:S.sm} as const,
+ weekButton:{...labelButton} as const,weekButtonText:{color:C.primary,fontWeight:"700"} as const,weekText:{fontWeight:"700",color:C.text} as const,currentWeek:{color:C.primary,fontSize:12,marginTop:4} as const,
+ metrics:{flexDirection:"row",flexWrap:"wrap",gap:S.sm} as const,metric:{flex:1,minWidth:102,backgroundColor:C.surface,borderRadius:R.md,borderWidth:1,borderColor:C.border,padding:S.md} as const,
+ metricLabel:{color:C.textSecondary,fontSize:12},metricValue:{color:C.text,fontWeight:"800",fontSize:17,marginTop:3},metricDetail:{color:C.textSecondary,fontSize:11,marginTop:3},
+ reportActions:{flexDirection:"row",justifyContent:"flex-end",gap:S.sm} as const,action:{...labelButton,alignItems:"center"} as const,actionText:{color:C.primary,fontWeight:"700"} as const,
+ primaryAction:{backgroundColor:C.primary,paddingHorizontal:S.md,paddingVertical:S.sm,borderRadius:R.md} as const,primaryActionText:{color:"#fff",fontWeight:"800"} as const,
+ count:{color:C.textSecondary,fontSize:12} as const,
+ jobCard:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:R.md,padding:S.md,marginBottom:S.xs,gap:S.sm} as const,
+ jobHead:{flexDirection:"row",alignItems:"center",gap:S.sm} as const,jobTitle:{fontWeight:"800",fontSize:16,color:C.text},jobMeta:{color:C.textSecondary,fontSize:12,marginTop:2},
+ badge:{fontSize:11,color:C.warning,fontWeight:"700",backgroundColor:C.background,paddingHorizontal:S.sm,paddingVertical:4,borderRadius:R.sm} as const,badgeDone:{color:C.primary},
+ jobStats:{flexDirection:"row",justifyContent:"space-between",flexWrap:"wrap",gap:S.sm} as const,statText:{color:C.textSecondary,fontSize:12},
+ update:{backgroundColor:C.primary,borderRadius:R.md,padding:S.md,alignItems:"center"} as const,updateText:{color:"#fff",fontWeight:"800"},
+historyRow:{paddingVertical:S.md,borderTopWidth:1,borderTopColor:C.border,flexDirection:"row",alignItems:"center"} as const,rowTitle:{fontWeight:"700",color:C.text},
+ historyBox:{borderTopWidth:1,borderColor:C.border,paddingTop:S.sm} as const,historyToggle:{color:C.primary,fontWeight:"700"},historyItem:{paddingVertical:S.xs},historyDate:{color:C.text,fontSize:12,fontWeight:"700"},historyNote:{color:C.textSecondary,fontSize:12,marginTop:2},
+ previewOverlay:{position:"absolute",top:0,left:0,right:0,bottom:0,backgroundColor:C.background,zIndex:10} as const,previewBar:{padding:S.md,flexDirection:"row",justifyContent:"space-between",alignItems:"center"} as const,previewTitle:{fontWeight:"800",color:C.text}
+};

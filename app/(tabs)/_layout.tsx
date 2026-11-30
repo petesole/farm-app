@@ -1,5 +1,6 @@
 import { supabase } from "../../supabase";
 import {stockRequest} from "@/utils/stock-workflow";
+import {resolveJobsAppAccess} from "@/lib/jobs-app-offline";
 import { Redirect, Tabs, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
@@ -16,13 +17,22 @@ export default function TabsLayout() {
   const [canWorkshop, setCanWorkshop] = useState(false);
   const [canDrive, setCanDrive] = useState(false);
   const [canIrrigation, setCanIrrigation] = useState(false);
+  const [canJobs, setCanJobs] = useState(false);
 
   useEffect(() => {
     let alive = true;
 
     async function checkAuth() {
       try {
-        // A cached UI role is not proof of authentication.
+        const jobsRole = await resolveJobsAppAccess();
+        if (!alive) return;
+        if (!jobsRole.serverVerified && jobsRole.allowed) {
+          // Cached access only opens the local Jobs queue; sync and all writes remain server-authorized.
+          setCanJobs(true);
+          setLoggedIn(true);
+          return;
+        }
+        // A cached UI role is not proof of online authorization.
         const { data: session, error: userError } = await supabase.auth.getUser();
         if (!alive) return;
         if (userError || !session.user) {
@@ -33,6 +43,7 @@ export default function TabsLayout() {
         if (!alive) return;
         const assigned = !rolesError && Array.isArray(roles) ? roles.map((r: string) => String(r).trim().toLowerCase()) : [];
         const admin = assigned.includes('admin');
+        const jobsAccess = jobsRole.serverVerified && jobsRole.allowed;
         const fuelAccess = admin || assigned.includes('manager') || assigned.includes('fuel');
         const labourAccess = admin || assigned.includes('manager') || assigned.includes('labour');
         const irrigationAccess = admin || assigned.includes('irrigation');
@@ -56,7 +67,8 @@ export default function TabsLayout() {
         setCanFuel(fuelAccess);
         setCanLabour(labourAccess);
         setCanIrrigation(irrigationAccess);
-        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || buyingAccess || workshopAccess || driverAccess);
+        setCanJobs(jobsAccess);
+        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || buyingAccess || workshopAccess || driverAccess || jobsAccess);
       } catch {
         if (!alive) return;
         setLoggedIn(false);
@@ -88,14 +100,21 @@ export default function TabsLayout() {
     return <Redirect href="/irrigation_main_dashboard" />;
   }
 
-  if (canLabour && !isAdmin && !canFuel && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/labour") {
+  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
+    return <Redirect href="/jobs-app" />;
+  }
+
+  if (canLabour && !canJobs && !isAdmin && !canFuel && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/labour") {
     return <Redirect href="/labour" />;
   }
 
   return (
-    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-dashboard"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
+    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canJobs ? "jobs-app" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-dashboard"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
       <Tabs.Screen name="home" options={{ href: null }} />
       <Tabs.Screen name="control-panel" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app-update" options={{ href: null }} />
+      <Tabs.Screen name="jobs-app-staff" options={{ href: null }} />
       <Tabs.Screen name="companies" options={{ href: null }} />
       <Tabs.Screen name="vehicle-management" options={{ href: null }} />
       <Tabs.Screen name="vehicle-detail" options={{ href: null }} />
