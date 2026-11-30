@@ -30,5 +30,8 @@ assert.equal(wifiSyncAllowed({type:"WIFI",isConnected:true,isInternetReachable:f
 assert.equal(wifiSyncAllowed({type:"CELLULAR",isConnected:true}),false);
 assert.equal(wifiSyncAllowed({type:"WIFI",isConnected:false}),false);
 const dashboard=fs.readFileSync(path.resolve(__dirname,"../app/(tabs)/main-dashboard.tsx"),"utf8");
-assert(!dashboard.includes('title="Operations"'),"Main Dashboard does not add an unagreed Operations button");
+assert(dashboard.includes('title="Operations"'),"Main Dashboard exposes the Operations button");
+const login=fs.readFileSync(path.resolve(__dirname,"../app/login.tsx"),"utf8");
+assert(login.includes('supabase.rpc("jobs_app_can_access")'),"Login checks the server-side Jobs App assignment");
+assert(login.includes('return "/(tabs)/jobs-app"'),"Jobs App-only users land on Operations after login");
 console.log("Jobs App progress and Wi-Fi tests passed.");
