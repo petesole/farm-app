@@ -1,5 +1,4 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Network from "expo-network";
 import {supabase} from "@/supabase";
 import {wifiSyncAllowed,type PlannedJob,type ProgressEntry} from "@/lib/jobs-progress";
 
@@ -14,9 +13,7 @@ async function getStoreKey(){const {data}=await supabase.auth.getSession();retur
 export async function resolveJobsAppAccess():Promise<{allowed:boolean;admin:boolean;serverVerified:boolean}>{
  const {data,error}=await supabase.auth.getSession(),userId=data?.session?.user?.id;
  if(error||!userId)return {allowed:false,admin:false,serverVerified:false};
- const network=await Network.getNetworkStateAsync();
- if(network.isConnected!==false){
-  try{
+ try{
    const [{data:access,error:accessError},{data:roles,error:roleError}]=await Promise.all([
     supabase.rpc("jobs_app_can_access"),supabase.rpc("my_farm_app_roles")
    ]);
@@ -26,8 +23,7 @@ export async function resolveJobsAppAccess():Promise<{allowed:boolean;admin:bool
     await AsyncStorage.setItem(ACCESS_KEY,JSON.stringify({userId,allowed,admin}));
     return {allowed,admin,serverVerified:true};
    }
-  }catch{/* Use the last server-verified access only for local offline entry. */}
- }
+ }catch{/* Use the last server-verified access only for local offline entry. */}
  try{
   const raw=await AsyncStorage.getItem(ACCESS_KEY),cached=raw?JSON.parse(raw) as {userId?:string;allowed?:boolean}:null;
   if(cached?.userId===userId&&cached.allowed===true)return {allowed:true,admin:false,serverVerified:false};
@@ -55,7 +51,8 @@ export async function queueJobsProgress(job:PlannedJob,week:string,hectares:numb
  await writeJobsStore(store);
  return entry;
 }
-export function subscribeToJobsNetwork(callback:(state:Network.NetworkState)=>void){
+export async function subscribeToJobsNetwork(callback:(state:{type?:string;isConnected?:boolean;isInternetReachable?:boolean})=>void){
+ const Network=await import("expo-network");
  return Network.addNetworkStateListener(callback);
 }
 export async function refreshJobsWeek(week:string):Promise<{store:JobsStore;online:boolean}>{
@@ -63,6 +60,7 @@ export async function refreshJobsWeek(week:string):Promise<{store:JobsStore;onli
  const existing=syncInFlight.get(syncKey);if(existing)return existing;
  const task=(async()=>{
   let store=await readJobsStore();
+  const Network=await import("expo-network");
   const network=await Network.getNetworkStateAsync();
   if(!wifiSyncAllowed(network))return {store,online:false};
   const sentIds=new Set<string>();
@@ -97,6 +95,6 @@ export async function refreshJobsWeek(week:string):Promise<{store:JobsStore;onli
 export async function syncJobsQueue():Promise<{store:JobsStore;online:boolean}>{
  const store=await readJobsStore();
  const week=Object.keys(store.weeks).sort().slice(-1)[0];
- if(!week){const network=await Network.getNetworkStateAsync();return {store,online:wifiSyncAllowed(network)};}
+ if(!week){const Network=await import("expo-network");const network=await Network.getNetworkStateAsync();return {store,online:wifiSyncAllowed(network)};}
  return refreshJobsWeek(week);
 }

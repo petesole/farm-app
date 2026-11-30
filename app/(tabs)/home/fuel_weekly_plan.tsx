@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { supabase } from "../../../supabase";
+import { labourExportXLSX } from "@/lib/labour-xlsx-export";
 
 type Field = {tracecode_id:number;tracecode_name:string;tracecode_size:number|null;fuel_budget_name:string|null};
 type Programme = {fuel_budget_activity_id:number;description:string|null;sequence_no:number;tracecode_id:number;vehicle_job_id:number;vehicle_job_name:string;target_dap:number|null;calculated_quantity:number|null;planned_operations:number|null;total_budget_litres:number|null;budget_work_litres:number|null;budget_trip_litres:number|null;trip_litres_per_trip:number|null;budget_trip_count:number|null;class_code:string|null;fuel_plan_method:string|null;fuel_plan_unit:string|null;standard_ha_per_day:number|null;effective_hectares:number|null};
@@ -244,12 +245,12 @@ export default function FuelWeeklyPlanScreen() {
       hours:hoursFor(r),
       fuel_litres:litresRemaining(r),
     }));
-    const totalHours=chosenRows.reduce((sum,r)=>sum+(hoursFor(r)??0),0);
-    const totalFuel=hoursByClass.reduce((sum,[,v])=>sum+v.litres,0);
     const subtotalRows=hoursByClass.map(([name,v])=>({
       _kind:"subtotal",machine_class:name+" total",field:"",job:"",
       hectares:"",ha_per_day:"",hours:v.hours,fuel_litres:v.litres,
     }));
+    const totalHours=hoursByClass.reduce((sum,[,v])=>sum+v.hours,0);
+    const totalFuel=hoursByClass.reduce((sum,[,v])=>sum+v.litres,0);
     labourExportXLSX(
       "Weekly_Operations_Machine_Hours_"+week,
       columns,

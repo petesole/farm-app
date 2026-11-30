@@ -8,7 +8,7 @@ import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-
 import {displayJsplDate} from "@/utils/jspl-input";
 import {labourExportXLSX} from "@/lib/labour-xlsx-export";
 import {summarizeJobs,type PlannedJob,type ProgressEntry,wifiSyncAllowed} from "@/lib/jobs-progress";
-import {readJobsStore,refreshJobsWeek,resolveJobsAppAccess,subscribeToJobsNetwork,type JobsStore} from "@/lib/jobs-app-offline";
+import {readJobsStore,refreshJobsWeek,resolveJobsAppAccess,type JobsStore} from "@/lib/jobs-app-offline";
 import {supabase} from "@/supabase";
 
 const isoToday=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
@@ -48,8 +48,13 @@ export default function JobsAppScreen(){
  },[week]);
  useFocusEffect(useCallback(()=>{if(allowed)void load();},[allowed,load]));
  useEffect(()=>{
-  const sub=subscribeToJobsNetwork(state=>{const online=wifiSyncAllowed(state);setWifi(online);if(online&&allowed)void load();});
-  return()=>sub.remove();
+  let active=true;
+  let subscription:{remove:()=>void}|undefined;
+  void import("expo-network").then(Network=>{
+   const sub=Network.addNetworkStateListener(state=>{const online=wifiSyncAllowed(state);setWifi(online);if(online&&allowed)void load();});
+   if(active)subscription=sub;else sub.remove();
+  });
+  return()=>{active=false;subscription?.remove();};
  },[allowed,load]);
 
  const data=store.weeks[week]??{jobs:[],progress:[]};

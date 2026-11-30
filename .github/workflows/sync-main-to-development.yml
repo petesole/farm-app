@@ -29,11 +29,31 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin main development
-          if ! git merge --no-commit --no-ff origin/main; then
+          # Main is authoritative for conflicting hunks; development-only commits and files remain.
+          if ! git merge --no-commit --no-ff -X theirs origin/main; then
             echo "::error::Cannot automatically merge main into development. Resolve conflicts on development; no changes were pushed."
             git status --short
             exit 1
           fi
+
+      - name: Remove duplicate import created by the merge
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("app/(tabs)/home/fuel_weekly_plan.tsx")
+          target = 'import { labourExportXLSX } from "@/lib/labour-xlsx-export";'
+          lines = path.read_text().splitlines()
+          seen = False
+          merged = []
+          for line in lines:
+              if line == target:
+                  if seen:
+                      continue
+                  seen = True
+              merged.append(line)
+          path.write_text("\n".join(merged) + "\n")
+          PY
 
       - name: Set up Node
         uses: actions/setup-node@v4

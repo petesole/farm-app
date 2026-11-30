@@ -31,11 +31,11 @@ async function testEquipmentUI(db,admin,stock){
   if(name==='@react-native-picker/picker'){const Picker=({children,selectedValue,onValueChange,enabled})=>React.createElement('select',{value:selectedValue??'',disabled:enabled===false,onChange:e=>onValueChange(e.target.value)},children);Picker.Item=({label,value})=>React.createElement('option',{value:value??''},label);return {Picker};}
   if(name==='@/supabase'||name==='../../../supabase'||name==='../../supabase')return {supabase:{from:table=>{
    let op='select',data=null,where=[],single=false,sort=null;
-   const b={select:()=>b,not:()=>b,is:()=>b,limit:()=>b,order:k=>{sort=k;return b},eq:(k,v)=>{where.push([k,v]);return b},single:()=>{single=true;return b},insert:d=>{op='insert';data=d;return b},update:d=>{op='update';data=d;return b},then:(yes,no)=>{
+   const b={select:()=>b,not:()=>b,is:()=>b,limit:()=>b,order:k=>{sort=k;return b},eq:(k,v)=>{where.push([k,v,false]);return b},ilike:(k,v)=>{where.push([k,v,true]);return b},single:()=>{single=true;return b},insert:d=>{op='insert';data=d;return b},update:d=>{op='update';data=d;return b},then:(yes,no)=>{
     let values=[],sql='select * from public.'+table;
     if(op==='insert'){values=Object.values(data);sql='insert into public.'+table+'('+Object.keys(data).join(',')+') values('+values.map((_,i)=>'$'+(i+1)).join(',')+')';}
     if(op==='update'){values=Object.values(data);sql='update public.'+table+' set '+Object.keys(data).map((k,i)=>k+'=$'+(i+1)).join(',');}
-    if(where.length){sql+=' where '+where.map(([k,v])=>{values.push(v);return k+'=$'+values.length}).join(' and ');}
+    if(where.length){sql+=' where '+where.map(([k,v,pattern])=>{values.push(v);return k+(pattern?" ilike $":"=$")+values.length}).join(' and ');}
     if(op!=='select')sql+=' returning *';else if(sort)sql+=' order by '+sort;
     return db.query(sql,values).then(r=>({data:single?r.rows[0]:r.rows,error:null})).catch(e=>({data:null,error:{message:e.message}})).then(yes,no);
    }};return b;},rpc:async(name)=>name==='vehicle_hire_suppliers' ? db.transaction(async tx=>{

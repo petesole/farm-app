@@ -31,11 +31,8 @@ function landingForRole(roleName: string) {
   if (r === "manager") return "/(tabs)/fuel";
   if (r === "rainfall") return "/rainfall-entry";
   if (r === "labour") return "/(tabs)/labour";
-  if (r === "fuel" || r === "viewer") return "/(tabs)/fuel";
-  if (r === "irrigation") return "/(tabs)/irrigation_main_dashboard";
-  if (r === "scouting" || r === "scout" || r === "scouter") {
-    return "/(tabs)/scouting";
-  }
+  if (r === "fuel") return "/(tabs)/fuel";
+  if (r === "pastel") return "/(tabs)/pastel-dashboard";
 
   return "/login";
 }
@@ -76,15 +73,14 @@ export default function LoginScreen() {
         return;
       }
       const roles = (access || []).map((r: string) => norm(r));
-      try { const a=(await stockRequest('?stock_access=1')).access;if(a?.is_stock)roles.push('stock');if(a?.is_buyer)roles.push('buyer');if(a?.is_driver)roles.push('driver');if(a?.is_workshop)roles.push('workshop');if(a?.is_sprayer)roles.push('sprayer'); } catch { /* Other assigned modules retain their existing access. */ }
-      if (!roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "viewer", "irrigation", "scouting", "scout", "scouter", "stock", "buyer", "driver", "workshop", "sprayer"].includes(r))) {
+      try { if((await stockRequest("?stock_access=1")).access?.is_stock)roles.push("stock"); } catch { /* Existing assigned modules keep their access when Stock is unavailable. */ }
+      if (!roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "stock", "pastel"].includes(r))) {
         await supabase.auth.signOut();
         setStatus("Your account has no assigned Farm Management role.");
         return;
       }
-      if(SPRAYER_APP&&!roles.includes("sprayer")){await supabase.auth.signOut();setStatus("Sprayer access has not been assigned to this account.");return;}
-      const role = SPRAYER_APP?"sprayer":
-        ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "scouting", "scout", "scouter", "viewer", "stock", "buyer", "driver", "workshop", "sprayer"]
+      const role =
+        ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "scouting", "scout", "scouter", "viewer", "stock", "pastel"]
           .find((r) => roles.includes(r)) || roles[0];
       if(role==="sprayer")await verifyPhoneAccess();
       await AsyncStorage.setItem(

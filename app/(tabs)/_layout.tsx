@@ -17,6 +17,7 @@ export default function TabsLayout() {
   const [canWorkshop, setCanWorkshop] = useState(false);
   const [canDrive, setCanDrive] = useState(false);
   const [canIrrigation, setCanIrrigation] = useState(false);
+  const [canPastel, setCanPastel] = useState(false);
   const [canJobs, setCanJobs] = useState(false);
 
   useEffect(() => {
@@ -27,12 +28,11 @@ export default function TabsLayout() {
         const jobsRole = await resolveJobsAppAccess();
         if (!alive) return;
         if (!jobsRole.serverVerified && jobsRole.allowed) {
-          // Cached access only opens the local Jobs queue; sync and all writes remain server-authorized.
           setCanJobs(true);
           setLoggedIn(true);
           return;
         }
-        // A cached UI role is not proof of online authorization.
+        // A cached UI role is not proof of authentication.
         const { data: session, error: userError } = await supabase.auth.getUser();
         if (!alive) return;
         if (userError || !session.user) {
@@ -47,6 +47,7 @@ export default function TabsLayout() {
         const fuelAccess = admin || assigned.includes('manager') || assigned.includes('fuel');
         const labourAccess = admin || assigned.includes('manager') || assigned.includes('labour');
         const irrigationAccess = admin || assigned.includes('irrigation');
+        const pastelAccess = assigned.includes('pastel');
         let stockAccess=false;
         let buyingAccess=false;
         let workshopAccess=false;
@@ -67,8 +68,9 @@ export default function TabsLayout() {
         setCanFuel(fuelAccess);
         setCanLabour(labourAccess);
         setCanIrrigation(irrigationAccess);
+        setCanPastel(pastelAccess);
         setCanJobs(jobsAccess);
-        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || buyingAccess || workshopAccess || driverAccess || jobsAccess);
+        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || pastelAccess || jobsAccess);
       } catch {
         if (!alive) return;
         setLoggedIn(false);
@@ -100,16 +102,27 @@ export default function TabsLayout() {
     return <Redirect href="/irrigation_main_dashboard" />;
   }
 
-  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
+  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
     return <Redirect href="/jobs-app" />;
   }
 
-  if (canLabour && !canJobs && !isAdmin && !canFuel && !canStock && !canIrrigation && !canBuy && !canDrive && !canWorkshop && pathname !== "/labour") {
+  if (canLabour && !isAdmin && !canFuel && !canStock && !canIrrigation && pathname !== "/labour") {
     return <Redirect href="/labour" />;
   }
 
+  const pastelOnly = canPastel && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation;
+  const pastelAllowedPath = [
+    "/pastel-dashboard",
+    "/home/fuel_report",
+    "/home/fuel_report_day",
+    "/home/fuel_monthly_allocations",
+  ].includes(pathname);
+  if (pastelOnly && !pastelAllowedPath) {
+    return <Redirect href="/pastel-dashboard" />;
+  }
+
   return (
-    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canJobs ? "jobs-app" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-dashboard"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
+    <Tabs initialRouteName={isAdmin ? "main-dashboard" : canJobs ? "jobs-app" : canPastel && !canFuel && !canLabour && !canStock && !canIrrigation ? "pastel-dashboard" : canFuel ? "fuel" : canLabour ? "labour" : canIrrigation ? "irrigation_main_dashboard" : "stock-test"} screenOptions={{ headerShown: false, tabBarStyle: { display: "none" } }}>
       <Tabs.Screen name="home" options={{ href: null }} />
       <Tabs.Screen name="control-panel" options={{ href: null }} />
       <Tabs.Screen name="jobs-app" options={{ href: null }} />
@@ -126,6 +139,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="field-control-list" options={{ href: null }} />
       <Tabs.Screen name="field-control-detail" options={{ href: null }} />
       <Tabs.Screen name="main-dashboard" options={{ title: "Main", href: isAdmin ? "/main-dashboard" : null }} />
+      <Tabs.Screen name="pastel-dashboard" options={{ title: "Pastel", href: null }} />
       <Tabs.Screen name="field-dashboard" options={{ title: "Trace", href: isAdmin ? "/field-dashboard" : null }} />
       <Tabs.Screen name="potato-market" options={{ title: "Potato Market", href: isAdmin ? "/potato-market" : null }} />
       <Tabs.Screen name="wb-admin" options={{ title: "Weighbridge", href: isAdmin && Platform.OS === "web" ? "/wb-admin" : null }} />

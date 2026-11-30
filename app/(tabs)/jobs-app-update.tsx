@@ -21,7 +21,7 @@ export default function JobsAppUpdateScreen(){
   setPlan(current);
   if(current){const summary=summarizeJobs([current],store.weeks[week]?.progress??[],week).rows[0];const left=summary?.balance??current.hectares;setBalance(left);setAmount("");}
  })().catch(e=>{if(live)setError(e instanceof Error?e.message:String(e));});return()=>{live=false;};},[job,week]);
- useEffect(()=>{const sub=subscribeToJobsNetwork(state=>{if(state.isConnected&&state.type==="WIFI"&&week)void refreshJobsWeek(week);});return()=>sub.remove();},[week]);
+ useEffect(()=>{let active=true;let sub:{remove:()=>void}|undefined;void subscribeToJobsNetwork(state=>{if(state.isConnected&&state.type==="WIFI"&&week)void refreshJobsWeek(week);}).then(next=>{if(active)sub=next;else next.remove();});return()=>{active=false;sub?.remove();};},[week]);
  async function save(complete:boolean){
   if(!plan||!week||busy)return;
   const value=complete?balance:Number(amount);
