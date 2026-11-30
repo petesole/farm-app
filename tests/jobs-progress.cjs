@@ -30,6 +30,5 @@ assert.equal(wifiSyncAllowed({type:"WIFI",isConnected:true,isInternetReachable:f
 assert.equal(wifiSyncAllowed({type:"CELLULAR",isConnected:true}),false);
 assert.equal(wifiSyncAllowed({type:"WIFI",isConnected:false}),false);
 const dashboard=fs.readFileSync(path.resolve(__dirname,"../app/(tabs)/main-dashboard.tsx"),"utf8");
-assert(dashboard.includes('title="Operations"'),"Main Dashboard exposes Operations");
-assert(dashboard.includes('router.push("/(tabs)/jobs-app")'),"Operations opens the same weekly Jobs App view used by Shoes");
+assert(!dashboard.includes('title="Operations"'),"Main Dashboard does not add an unagreed Operations button");
 console.log("Jobs App progress and Wi-Fi tests passed.");
