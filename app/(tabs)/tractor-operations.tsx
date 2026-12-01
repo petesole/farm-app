@@ -230,9 +230,15 @@ function AllocatedJobs({day,remove,busy}:{day?:TractorDay;remove?:(line:TractorD
   </View>;
 }
 
+function shiftPlanningDate(date:string,days:number){
+  const value=new Date(date+"T12:00:00Z");
+  value.setUTCDate(value.getUTCDate()+days);
+  return value.toISOString().slice(0,10);
+}
+
 export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:string;task?:{date:string;vehicle:number;id:string;area:string}}) {
   const [date,setDate]=useState(task?.date??today);
-  const [dateInput,setDateInput]=useState(displayJsplDate(today));
+  const yesterday=shiftPlanningDate(today,-1);
   const [data,setData]=useState<(TractorWeek & {stock:number})|null>(null);
   const [vehicle,setVehicle]=useState<number|null>(task?.vehicle??null);
   const activeJob=task?.id;
@@ -273,6 +279,18 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
       {openFilter===k && <ScrollView nestedScrollEnabled style={{maxHeight:200}}>{options.map(v=><Pressable key={v} accessibilityRole="checkbox" accessibilityLabel={v} accessibilityState={{checked:selection[k].includes(v)}} style={{padding:8}} onPress={()=>setSelection(old=>({...old,[k]:old[k].includes(v)?old[k].filter(x=>x!==v):[...old[k],v]}))}><Text>{selection[k].includes(v)?"☑":"☐"} {v}</Text></Pressable>)}</ScrollView>}
     </View>;
   })}{fields.some(k=>selection[k].length>0) && <Button label="Clear filters" onPress={()=>{setSelection(emptySelection());setOpenFilter(null);}}/>}</View>;
+  function moveDate(days:number){
+    const next=shiftPlanningDate(date,days);
+    if(busy || next<yesterday)return;
+    version.current++;
+    setData(null);
+    setNotice("");
+    setOpening("");
+    setOpenFilter(null);
+    reset();
+    intent.current=null;
+    setDate(next);
+  }
   function backToTractors(){setVehicle(null);reset();setNotice("");setOpenFilter(null);}
   const workingBudget=job?num(ha)*job.working_litres/job.hectares:NaN;
   const travelBudget=job?num(trips)*job.trip_litres:NaN;
@@ -336,8 +354,12 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
   }
   return <View style={styles.card}>
     {!!notice && <Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
-    {!tractor && <View style={styles.row}><Input label="Planning date" value={dateInput} onChange={setDateInput}/>
-      <Button label="Show tractors" onPress={()=>{const parsed=parseJsplDateInput(dateInput);if(parsed){setNotice("");setDate(parsed);}else setNotice("Enter a valid date.");}}/></View>}
+    <View style={[styles.row,{alignItems:"center"}]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={date<=yesterday||busy} style={[styles.button,(date<=yesterday||busy)&&styles.disabled]} onPress={()=>moveDate(-1)}><Text style={styles.buttonText}>‹</Text></Pressable>
+      <Text accessibilityLiveRegion="polite" style={styles.heading}>{displayJsplDate(date)}{date===today?" · Today":date===yesterday?" · Yesterday":date===shiftPlanningDate(today,1)?" · Tomorrow":""}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Next day" disabled={busy} style={[styles.button,busy&&styles.disabled]} onPress={()=>moveDate(1)}><Text style={styles.buttonText}>›</Text></Pressable>
+    </View>
+    {!data && !notice && <ActivityIndicator accessibilityLabel="Loading assignments"/>}
     <Button label="Refresh assignments" disabled={busy} onPress={()=>void refresh().then(()=>{intent.current=null;setNotice("");}).catch(e=>setNotice(message(e)))}/>
     {data && !tractor && <>
       <Text style={[styles.heading,required>data.stock && styles.error]}>Farm tank available {litres(data.stock)}</Text>
@@ -359,7 +381,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
     </>}
     {data && tractor && <>
       <Button label="All tractors" disabled={busy} onPress={backToTractors}/>
-      <Text style={styles.heading}>{tractor.vehicle_name} · {displayJsplDate(date)}</Text>
+      <Text style={styles.heading}>{tractor.vehicle_name}</Text>
       <AllocatedJobs day={day} busy={busy} remove={day && !day.report && date>=today ? l=>{
         if(l.workRequest==null && day.lines.length>1){reset();setRemoving(l.id);}else void change("remove",l.id);
       }:undefined}/>
