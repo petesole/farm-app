@@ -91,7 +91,7 @@ let browser;
   await button("Plan tractor jobs").click();
   await pick("Tractor","Test Tractor");
   await fill("Measured opening fuel (L)","10");
-  await pick("Job","Ripping · HSCP1 · 30 ha available");
+  await button("Seed Maize · HSCP1 · Ripping · 30 ha available").click();
   await fill("Planned hectares","20");
   await fill("Return trips","1");
   await button("Add job").click();

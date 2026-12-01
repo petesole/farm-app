@@ -213,6 +213,7 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
   const tractor=data.vehicles.find(row=>String(row.vehicle_id)===vehicle);
   const pool=data.jobs.filter(row=>row.tractor_class_id===tractor?.tractor_class_id && row.available>0 && !lines.some(line=>line.job.id===row.id));
   const choices=(values:string[])=>[...new Set(values)].sort().map(value=>({id:value,label:value}));
+  const visibleJobs=pool.filter(row=>(!crop || row.crop===crop) && (!trace || row.trace===trace));
   const selected=pool.find(row=>row.id===job);
   let totals:ReturnType<typeof programmeTotals>|null=null;
   try {
@@ -237,10 +238,17 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
           options={choices(pool.filter(row=>!trace || row.trace===trace).map(row=>row.crop))}/>
         <Combo label="Trace" value={trace} onChange={value=>{setTrace(value);setJob("");}}
           options={choices(pool.filter(row=>!crop || row.crop===crop).map(row=>row.trace))}/>
-        <Combo label="Job" value={job} onChange={value=>{setJob(value);setHectares(String(pool.find(row=>row.id===value)?.available??""));}}
-          options={pool.filter(row=>(!crop || row.crop===crop) && (!trace || row.trace===trace)).map(row=>({
-            id:row.id,label:row.job+" · "+row.trace+" · "+fmt(row.available)+" ha available",
-          }))}/>
+      </View>
+      <Text style={styles.heading}>Available jobs ({visibleJobs.length})</Text>
+      {visibleJobs.map(row=><Pressable key={row.id} accessibilityRole="button"
+        accessibilityState={{selected:job===row.id}}
+        onPress={()=>{setJob(row.id);setHectares(String(row.available));}}
+        style={[styles.input,job===row.id && {borderColor:C.primary,borderWidth:2}]}>
+        <Text style={styles.label}>{row.crop} · {row.trace} · {row.job} · {fmt(row.available)} ha available</Text>
+      </Pressable>)}
+      {!visibleJobs.length && <Text>No matching jobs with available hectares this week.</Text>}
+      {selected && <Text style={styles.label}>Selected: {selected.trace} · {selected.job}</Text>}
+      <View style={styles.row}>
         <Input label="Planned hectares" value={hectares} onChange={setHectares} decimal/>
         <Input label="Return trips" value={trips} onChange={setTrips} decimal/>
         <Button label="Add job" disabled={!selected} onPress={()=>{
