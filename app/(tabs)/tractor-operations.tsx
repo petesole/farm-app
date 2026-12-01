@@ -199,6 +199,37 @@ export default function TractorOperations() {
 }
 
 type Save = (rpc:string,payload:Record<string,unknown>)=>Promise<void>;
+type JobField="crop"|"trace"|"job";
+const filterLabels={crop:"Crop",trace:"Field",job:"Job"};
+const emptySelection=():Record<JobField,string[]>=>({crop:[],trace:[],job:[]});
+
+function AllocatedJobs({day,remove,busy}:{day?:TractorDay;remove?:(line:TractorDayLine)=>void;busy:boolean}){
+  const rows=(day?.lines??[]).map(line=>{
+    const fraction=line.plannedHa/line.hectares;
+    const working=line.workingLitres*fraction;
+    const expected=working+line.tripLitres*line.trips;
+    const requested=line.workRequest!=null && line.travelRequest!=null ? line.workRequest+line.travelRequest :
+      day?.lines.length===1 ? day.working_requested+day.travel_requested : null;
+    return {line,hours:line.hours*fraction,working,expected,saving:requested===null?null:expected-requested};
+  });
+  const hours=rows.reduce((n,r)=>n+r.hours,0);
+  const totalSaving=rows.reduce((n,r)=>n+r.expected,0)-(day?.working_requested??0)-(day?.travel_requested??0);
+  const cells=(items:string[])=>items.map((v,i)=><Text key={i} style={styles.programCell}>{v}</Text>);
+  return <View style={styles.card}><Text style={styles.section}>Allocated jobs</Text>
+    {!rows.length && <Text>No jobs allocated yet.</Text>}
+    <ScrollView horizontal><View>
+      <View style={[styles.tableRow,styles.greyHead]}>{cells(["Field","Job","Planned ha","Productive hours","Expected working fuel","Planned fuel saving"])}</View>
+      {rows.map(({line,hours,working,saving})=><View key={line.id} style={styles.tableRow}>
+        {cells([line.trace,line.job,fmt(line.plannedHa)+" ha",fmt(hours)+" h",litres(working),saving===null?"—":litres(saving)])}
+        {remove && <Button label="Remove job" disabled={busy} onPress={()=>remove(line)}/>}
+      </View>)}
+      <View style={[styles.tableRow,{backgroundColor:C.successTint}]}>{cells(["Total","",fmt(rows.reduce((n,r)=>n+r.line.plannedHa,0))+" ha",fmt(hours)+" h",litres(rows.reduce((n,r)=>n+r.working,0)),litres(totalSaving)])}</View>
+    </View></ScrollView>
+    {rows.some(r=>r.saving===null) && <Text>Older jobs have a combined fuel commitment. Their saving is included in the total.</Text>}
+    <Text>Daily target 8 h · Allocated {fmt(hours)} h · {hours>8?"Over target":"Available"} {fmt(Math.abs(8-hours))} h</Text>
+  </View>;
+}
+
 export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:string;task?:{date:string;vehicle:number;id:string;area:string}}) {
   const [date,setDate]=useState(task?.date??today);
   const [dateInput,setDateInput]=useState(displayJsplDate(today));
@@ -231,6 +262,18 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
   const day=days.find(d=>d.vehicle_id===vehicle);
   const jobs=(data?.jobs??[]).filter(j=>j.tractor_class_id===tractor?.tractor_class_id && j.available>0 && !day?.lines.some(l=>l.id===j.id));
   const job=jobs.find(j=>j.id===activeJob);
+  const [selection,setSelection]=useState(emptySelection);
+  const [openFilter,setOpenFilter]=useState<JobField|null>(null);
+  const fields=Object.keys(filterLabels) as JobField[];
+  const matches=(j:Pick<TractorPoolJob,JobField>,skip?:JobField)=>fields.every(k=>k===skip||!selection[k].length||selection[k].includes(j[k]));
+  const candidates=tractor?jobs:[...(data?.jobs??[]).filter(j=>j.available>0),...days.flatMap(d=>d.lines)];
+  const filters=<View style={styles.row}>{fields.map(k=>{
+    const options=[...new Set([...selection[k],...candidates.filter(j=>matches(j,k)).map(j=>j[k])])].sort();
+    return <View key={k} style={styles.field}><Button label={filterLabels[k]+" · "+(selection[k].join(", ")||"All")+" ▾"} onPress={()=>setOpenFilter(openFilter===k?null:k)}/>
+      {openFilter===k && <ScrollView nestedScrollEnabled style={{maxHeight:200}}>{options.map(v=><Pressable key={v} accessibilityRole="checkbox" accessibilityLabel={v} accessibilityState={{checked:selection[k].includes(v)}} style={{padding:8}} onPress={()=>setSelection(old=>({...old,[k]:old[k].includes(v)?old[k].filter(x=>x!==v):[...old[k],v]}))}><Text>{selection[k].includes(v)?"☑":"☐"} {v}</Text></Pressable>)}</ScrollView>}
+    </View>;
+  })}{fields.some(k=>selection[k].length>0) && <Button label="Clear filters" onPress={()=>{setSelection(emptySelection());setOpenFilter(null);}}/>}</View>;
+  function backToTractors(){setVehicle(null);reset();setNotice("");setOpenFilter(null);}
   const workingBudget=job?num(ha)*job.working_litres/job.hectares:NaN;
   const travelBudget=job?num(trips)*job.trip_litres:NaN;
   const suggested=(amount:number)=>Number.isFinite(amount)&&amount>=0?String(Math.round(amount*1000)/1000):"";
@@ -260,8 +303,6 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
   }
   if(task){
     if(!data || !tractor || !job || day?.report || date<today)return <Text>{notice || (data?"This task is no longer available for assignment.":"Loading tractor programme…")}</Text>;
-    const lines=day?.lines??[];
-    const hours=lines.reduce((sum,l)=>sum+l.hours*l.plannedHa/l.hectares,0);
     const onboard=day?day.opening+day.issued:tractor.opening??num(opening);
     const requested=num(workText)+num(travelText);
     const expected=workingBudget+travelBudget;
@@ -271,13 +312,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
     const valid=num(ha)>0 && num(ha)<=job.available && Number.isInteger(num(trips)) && num(trips)>=0 && num(trips)<=100 && num(workText)>=0 && num(travelText)>=0 && Number.isFinite(onboard) && onboard>=0;
     return <View style={{gap:16}}>
       <View style={styles.banner}><Text style={styles.pageTitle}>{tractor.vehicle_name}</Text><Text style={styles.heading}>{displayJsplDate(date)}</Text></View>
-      <View style={styles.card}><Text style={styles.section}>Allocated jobs</Text>
-        {lines.length ? <ScrollView horizontal><View>
-          <View style={[styles.tableRow,styles.greyHead]}>{["Trace","Job","Planned ha","Productive hrs","Expected working fuel"].map(h=><Text key={h} style={styles.programCell}>{h}</Text>)}</View>
-          {lines.map(l=><View key={l.id} style={styles.tableRow}>{[l.trace,l.job,fmt(l.plannedHa)+" ha",fmt(l.hours*l.plannedHa/l.hectares)+" h",litres(l.workingLitres*l.plannedHa/l.hectares)].map((v,i)=><Text key={i} style={styles.programCell}>{v}</Text>)}</View>)}
-        </View></ScrollView>:<Text>No jobs allocated yet.</Text>}
-        <Text>Daily target 8 h · Allocated {fmt(hours)} h · {hours>8?"Over target":"Available"} {fmt(Math.abs(8-hours))} h</Text>
-      </View>
+      <AllocatedJobs day={day} busy={busy}/>
       <View style={styles.card}><Text style={styles.section}>{job.trace} · {job.job}</Text>
         <Text>{job.crop} · {fmt(job.available)} ha available · {fmt(job.hours*num(ha||"0")/job.hectares)} productive h planned</Text>
         <View style={styles.row}><Input label="Planned hectares" value={ha} onChange={setHa} decimal/><Input label="Return trips" value={trips} onChange={setTrips} decimal/></View>
@@ -296,6 +331,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
       <View style={styles.banner}><Text style={styles.summary}>Fuel on tractor  {quantity(onboard)}</Text><Text style={styles.summary}>Recommended new issue  {quantity(Math.max(0,committed+requested-onboard))}</Text>
         <Button label="Confirm tractor programme" disabled={busy||!valid} onPress={()=>void change("add",job.id)}/></View>
       {!!notice && <Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
+      <Button label="Cancel" disabled={busy} onPress={()=>router.replace("/(tabs)/tractor-operations?entry=planning" as never)}/>
     </View>;
   }
   return <View style={styles.card}>
@@ -306,9 +342,11 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
     {data && !tractor && <>
       <Text style={[styles.heading,required>data.stock && styles.error]}>Farm tank available {litres(data.stock)}</Text>
       <Text>Still to issue {litres(required)} · {required>data.stock?"Shortfall "+litres(required-data.stock):"Remaining after issues "+litres(data.stock-required)}</Text>
+      {filters}
       {data.vehicles.map(v=>{
         const d=days.find(item=>item.vehicle_id===v.vehicle_id);
         const lines=d?.lines??[];
+        if(fields.some(k=>selection[k].length) && !lines.some(l=>matches(l)) && !data.jobs.some(j=>j.available>0 && j.tractor_class_id===v.tractor_class_id && matches(j)))return null;
         return <Pressable accessibilityRole="button" key={v.vehicle_id} style={styles.card} onPress={()=>{
           setVehicle(v.vehicle_id);setOpening("");reset();setNotice("");
           const initial=data.jobs.find(j=>j.id===initialJob && j.tractor_class_id===v.tractor_class_id && j.available>0 && !lines.some(l=>l.id===j.id));
@@ -320,29 +358,23 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
       })}
     </>}
     {data && tractor && <>
-      <Button label="All tractors" disabled={busy} onPress={()=>{setVehicle(null);reset();setNotice("");}}/>
+      <Button label="All tractors" disabled={busy} onPress={backToTractors}/>
       <Text style={styles.heading}>{tractor.vehicle_name} · {displayJsplDate(date)}</Text>
-      <Text style={styles.label}>Assigned jobs</Text>
-      {!day && <Text>No jobs assigned.</Text>}
-      {day?.lines.map(l=><View style={styles.line} key={l.id}>
-        <Text>{l.crop} · {l.trace} · {l.job} · {fmt(l.plannedHa)} ha · {fmt(l.hours*l.plannedHa/l.hectares)} h</Text>
-        <Text>Expected working {litres(l.workingLitres*l.plannedHa/l.hectares)} · Travel allowance {litres(l.tripLitres*l.trips)}</Text>
-        {l.workRequest!=null && <Text>Committed working {litres(l.workRequest)} · Travel {litres(l.travelRequest??0)}</Text>}
-        {!day.report && date>=today && <Button label="Remove job" disabled={busy} onPress={()=>{
-          if(l.workRequest==null && day.lines.length>1){reset();setRemoving(l.id);}else void change("remove",l.id);
-        }}/>}
-      </View>)}
-      {day && <Text>Committed {litres(day.working_requested+day.travel_requested)} · Proposed saving {litres(day.lines.reduce((n,l)=>n+l.workingLitres*l.plannedHa/l.hectares+l.tripLitres*l.trips,0)-day.working_requested-day.travel_requested)}</Text>}
+      <AllocatedJobs day={day} busy={busy} remove={day && !day.report && date>=today ? l=>{
+        if(l.workRequest==null && day.lines.length>1){reset();setRemoving(l.id);}else void change("remove",l.id);
+      }:undefined}/>
       {!!removing && <View><Text>This older programme recorded combined commitments. Enter this job’s share to release.</Text>
         <Input label="Working litres to release" value={work??""} onChange={setWork} decimal/>
         <Input label="Travel litres to release" value={travel??""} onChange={setTravel} decimal/>
         <Button label="Confirm removal" disabled={busy||work===null||travel===null} onPress={()=>void change("remove",removing)}/></View>}
       {!day?.report && date>=today && !adding && <Button label="Add job" disabled={busy} onPress={()=>{reset();setAdding(true);}}/>}
       {adding && <>
-        {jobs.map(j=><Button key={j.id} label={j.crop+" · "+j.trace+" · "+j.job+" · "+fmt(j.available)+" ha available"} onPress={()=>choose(j.id,j.available)}/>)}
-        {!jobs.length && <Text>No compatible jobs with available hectares.</Text>}
+        {filters}
+        {jobs.filter(j=>matches(j)).map(j=><Button key={j.id} label={j.crop+" · "+j.trace+" · "+j.job+" · "+fmt(j.available)+" ha available"} onPress={()=>choose(j.id,j.available)}/>)}
+        {!jobs.some(j=>matches(j)) && <Text>No available jobs match these filters.</Text>}
 
       </>}
+      <Button label="Cancel" disabled={busy} onPress={backToTractors}/>
     </>}
   </View>;
 }
