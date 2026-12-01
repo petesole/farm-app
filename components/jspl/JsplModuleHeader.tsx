@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { jsplColors as C, jsplSpacing as S, jsplRadii as R } from "@/constants/jspl-design";
 
 /** Shared JSPL header: branding only; does not alter data or permissions. */
-export function JsplModuleHeader({ title, subtitle, showMain = false, showVersion = false, backLabel, backHref, onBack }: { title: string; subtitle?: string; showMain?: boolean; showVersion?: boolean; backLabel?: string; backHref?: string; onBack?: () => void }) {
+export function JsplModuleHeader({ title, subtitle, showMain = false, showVersion = false, backLabel, backHref, onBack, children }: { title: string; subtitle?: string; showMain?: boolean; showVersion?: boolean; backLabel?: string; backHref?: string; onBack?: () => void; children?: import("react").ReactNode }) {
   return (
     <View style={styles.header}>
       {showVersion && <ReleaseVersion />}
@@ -17,6 +17,7 @@ export function JsplModuleHeader({ title, subtitle, showMain = false, showVersio
         {backLabel && (backHref || onBack) && <Pressable accessibilityRole="button" onPress={() => onBack ? onBack() : router.replace(backHref as any)} style={styles.mainButton}><Text style={styles.mainText}>{backLabel}</Text></Pressable>}
         {showMain && !(backLabel && (backHref || onBack)) && <Pressable accessibilityRole="button" onPress={() => router.replace("/(tabs)/main-dashboard")} style={styles.mainButton}><Text style={styles.mainText}>Main</Text></Pressable>}
       </View>
+      {children}
     </View>
   );
 }

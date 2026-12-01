@@ -80,10 +80,11 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
      notices.push("Progress is still queued. " + (error instanceof Error ? error.message : String(error)));
    }
   }
-  const [weekResult, indexResult,tractorResult] = await Promise.allSettled([
+  const [weekResult, indexResult,tractorResult,classResult] = await Promise.allSettled([
     supabase.rpc("jobs_app_week_data", {p_week_start:week}),
     supabase.rpc("jobs_app_week_index"),
     supabase.rpc("tractor_programme_week",{p_week:week}),
+    supabase.from("tractor_class").select("tractor_class_id,class_name"),
   ]);
   if (weekResult.status === "rejected") throw weekResult.reason;
   if (weekResult.value.error) throw new Error(weekResult.value.error.message);
@@ -99,7 +100,11 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
       const target=targets.get(job.id);
       const assignments=(tractor?.days??[]).filter(day=>!day.cancelled_at && !day.report)
         .flatMap(day=>day.lines.filter(line=>line.id===job.id).map(line=>day.vehicle_name+" · "+line.plannedHa+" ha"));
-      return target ? {...job,tractorProgramme:true,assignments,
+      const pool=tractor?.jobs.find(row=>row.id===job.id);
+      const assignedDays=(tractor?.days??[]).filter(day=>!day.cancelled_at && day.lines.some(line=>line.id===job.id));
+      const classId=pool?.tractor_class_id??assignedDays[0]?.lines.find(line=>line.id===job.id)?.tractorClassId;
+      const tractorClass=classResult.status==="fulfilled" ? classResult.value.data?.find(row=>row.tractor_class_id===classId)?.class_name : undefined;
+      return target ? {...job,tractorProgramme:true,assignments,tractorClass:tractorClass??(classId?"Class "+classId:undefined),tractorNames:[...new Set(assignedDays.map(day=>day.vehicle_name))],
         unassignedHa:tractor?.jobs.find(row=>row.id===job.id)?.available??0,hectares:target.hectares,hours:target.hours,
         fuelPlanned:target.workingLitres+target.travelLitres} : job;
     });

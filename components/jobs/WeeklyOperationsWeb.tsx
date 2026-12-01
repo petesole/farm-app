@@ -1,3 +1,4 @@
+import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import type { ReactNode } from "react";
 import { jsplColors as C, formatJsplNumber } from "@/constants/jspl-design";
 import type { summarizeJobs, ProgressEntry } from "@/lib/jobs-progress";
@@ -40,7 +41,10 @@ const styles = `
 .ops-week button.ops-link {background:transparent;border:0}
 .ops-filters {margin:12px 0;align-items:flex-start;gap:6px;position:relative;z-index:2}
 .ops-filters > div:focus-within {z-index:5}
-.ops-filters > div {width:clamp(135px,16vw,205px);max-width:100%}
+.ops-filters > div {width:100%}
+.ops-week-nav {border-radius:8px;background:${C.primaryDark};color:white;padding:6px 10px}
+.ops-totals > span {flex:1 1 105px;display:grid;gap:4px;border:1px solid ${C.border};border-radius:10px;background:white;padding:14px;color:${C.primaryDark};font-size:16px}
+.ops-totals strong {font-size:20px}.ops-totals small {width:100%}
 .ops-totals {margin:8px 0;gap:4px 22px;font-variant-numeric:tabular-nums}
 .ops-totals small,.ops-foot,.ops-detail,.ops-notice {font-size:12px;color:${C.textSecondary}}
 .ops-table-box {max-width:100%;overflow-x:auto;background:${C.surface};border:1px solid ${C.border};border-radius:8px}
@@ -65,14 +69,15 @@ export function WeeklyOperationsWeb(props: Props) {
   const fuel = report.rows.reduce((total, row) => total + (row.fuelPlanned ?? 0), 0);
   return <section className="ops-week" aria-label="Weekly operations">
     <style>{styles}</style>
-    <header className="ops-bar">
-      <div className="ops-group">
-        <h2>Weekly operations</h2>
+    <JsplModuleHeader title="Operations" showMain={!!props.manageUsers}>
+      <div className="ops-group ops-week-nav">
         <button className="ops-controls" aria-label="Previous week" onClick={() => props.changeWeek(-7)}>‹</button>
         <strong>{props.weekLabel}</strong>
         <button className="ops-controls" aria-label="Next week" onClick={() => props.changeWeek(7)}>›</button>
-        {!props.currentWeek && <button className="ops-controls ops-link" onClick={() => props.changeWeek(0)}>Current week</button>}
+        {!props.currentWeek && <button className="ops-controls" onClick={() => props.changeWeek(0)}>Current week</button>}
       </div>
+    </JsplModuleHeader>
+    <header className="ops-bar">
       <div className="ops-group ops-controls">
         <button className="ops-primary" onClick={props.openTractors}>Plan tractor jobs</button>
         <button onClick={props.openHistory}>Week history</button>

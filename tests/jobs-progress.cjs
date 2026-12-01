@@ -40,7 +40,7 @@ assert(dashboard.includes('title="Operations"'),"Main Dashboard exposes the Oper
 assert(dashboard.includes("useWindowDimensions"),"Main Dashboard adapts to phone width");
 assert(dashboard.includes('flexDirection: compact ? "column"'),"Phone dashboard stacks all buttons in a scrollable column");
 const jobsScreen=fs.readFileSync(path.resolve(__dirname,"../app/(tabs)/jobs-app.tsx"),"utf8");
-assert(jobsScreen.includes('label="Trace code"'),"Operations filter is labelled for actual trace codes");
+assert(jobsScreen.includes('trace:"Trace code"'),"Operations filter is labelled for actual trace codes");
 assert(jobsScreen.includes("setFilters(emptyFilters())"),"Operations view provides a clear-filters action");
 const login=fs.readFileSync(path.resolve(__dirname,"../app/login.tsx"),"utf8");
 assert(login.includes('supabase.rpc("jobs_app_can_access")'),"Login checks the server-side Jobs App assignment");

@@ -1,7 +1,7 @@
 // Pure calculations for the Jobs App. Persistence and network work live in jobs-app-offline.ts.
 export type PlannedJob = {
  id:string; week:string; crop:string; trace:string; job:string; hectares:number; hours:number|null; fuelPlanned?:number;
- traceId:number; jobId:number; targetDap:number; sequence:number; tractorProgramme?:boolean; assignments?:string[]; unassignedHa?:number;
+ traceId:number; jobId:number; targetDap:number; sequence:number; tractorProgramme?:boolean; assignments?:string[]; tractorClass?:string; tractorNames?:string[]; unassignedHa?:number;
 };
 export type ProgressEntry = { id:string; jobId:string; date:string; hectares:number; complete?:boolean; note?:string };
 export type JobFilters = {crop?:string;trace?:string;job?:string;hectares?:string};

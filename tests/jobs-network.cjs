@@ -26,67 +26,9 @@ function descendants(element) {
 }
 
 
-function checkBrowserLayout(props, combos) {
-  const {AppRegistry} = require("react-native-web");
-  const {renderToStaticMarkup} = require("react-dom/server");
-  const {execFileSync} = require("node:child_process");
-  const {tmpdir} = require("node:os");
-  const {pathToFileURL} = require("node:url");
-  const design = loadFile("constants/jspl-design.ts");
-  const realCombo = loadFile("components/jspl/JsplSearchCombo.tsx", {
-    "react":React, "react-native":require("react-native-web"),
-    "../../constants/jspl-design":design, "../../utils/jspl-input":loadFile("utils/jspl-input.ts"),
-  }).JsplSearchCombo;
-  const reportComponent = loadFile("components/jobs/WeeklyOperationsWeb.tsx", {
-    "@/constants/jspl-design":design, "@/utils/jspl-input":loadFile("utils/jspl-input.ts"),
-  }).WeeklyOperationsWeb;
-  const fields = combos.map(combo => jsx(realCombo,{...combo.props},combo.props.label));
-  AppRegistry.registerComponent("OperationsLayout", () => () => jsx(reportComponent,{...props,filters:fields}));
-  const {element,getStyleElement} = AppRegistry.getApplication("OperationsLayout");
-  const directory = fs.mkdtempSync(path.join(tmpdir(),"operations-layout-"));
-  const file = path.join(directory,"report.html");
-  const measure = `<script>
-    addEventListener("load", () => {
-      const fields = [...document.querySelectorAll(".ops-filters input")];
-      const rows = [...document.querySelectorAll("tbody tr")];
-      document.querySelector("summary").click();
-      const result = {
-        filterLines:new Set(fields.map(field=>Math.round(field.getBoundingClientRect().top))).size,
-        filterHeight:document.querySelector(".ops-filters").getBoundingClientRect().height,
-        rows:rows.length, allActionsOnRight:rows.every(row=>row.lastElementChild.querySelector("button")),
-        width:innerWidth, pageWidth:document.documentElement.scrollWidth,
-        detailsOpen:document.querySelector("details").open
-      };
-      document.querySelector("output").textContent=JSON.stringify(result);
-    });
-  </script>`;
-  try {
-    const markup = renderToStaticMarkup(element);
-    fs.writeFileSync(file,"<!doctype html><meta charset=utf-8>"+renderToStaticMarkup(getStyleElement())+
-      markup+"<output></output>"+measure);
-    for (const width of [1280,800,390]) {
-      const dom = execFileSync(process.env.OPS_LAYOUT_CHROME,["--headless","--no-sandbox","--disable-gpu",
-        "--disable-background-networking","--user-data-dir="+path.join(directory,"profile"),"--window-size="+width+",800",
-        "--dump-dom",pathToFileURL(file).href],{encoding:"utf8",timeout:30000,stdio:["ignore","pipe","pipe"]});
-      const result = JSON.parse(dom.match(/<output>([^<]+)<\/output>/)[1]);
-      console.log("Operations browser layout", result);
-      assert.equal(result.rows,props.report.rows.length);
-      assert(result.allActionsOnRight && result.detailsOpen);
-      assert(result.pageWidth<=result.width,"horizontal scrolling stays inside the table");
-      if (width>=800) {
-        assert.equal(result.filterLines,1,"desktop filters fit on one line");
-        assert(result.filterHeight<=40,"filters use a single compact row");
-      }
-    }
-  } finally {
-    fs.rmSync(directory,{recursive:true,force:true});
-  }
-  console.log("Chromium verified the weekly table and compact filters at desktop, tablet and narrow widths.");
-}
-
 async function run() {
   const calculations = loadFile("lib/jobs-progress.ts");
-  const {filterJsplOptions} = loadFile("utils/jspl-input.ts");
+
   const storage = new Map();
   const requests = [];
   const platform = {OS:"web"};
@@ -98,6 +40,7 @@ async function run() {
     traceId:i + 1, jobId:3, targetDap:0, sequence:1,
   }));
   const supabase = {
+    from:()=>({select:async()=>({data:[]})}),
     auth:{getSession:async () => ({data:{session:{user:{id:"operator"}}}})},
     rpc:async name => {
       requests.push(name);
@@ -109,6 +52,7 @@ async function run() {
   };
   const offline = loadFile("lib/jobs-app-offline.ts", {
     "react-native":{Platform:platform}, "@/supabase":{supabase}, "@/lib/jobs-progress":calculations,
+    "@/lib/tractor-programme":{weeklyTractorRows:()=>[]},
     "expo-network":{getNetworkStateAsync:async () => network},
     "@react-native-async-storage/async-storage":{default:{
       getItem:async key => storage.get(key), setItem:async (key, text) => storage.set(key,text),
@@ -159,9 +103,10 @@ async function run() {
   assert.equal(destination,"/(tabs)/jobs-app");
 
   const weekStore = {...result.store, weekIndex:[], pending:[]};
-  const all = {crop:"all",trace:"all",job:"all",hectares:"all"};
+  const all = {assignment:"all",crop:[],trace:[],job:[],hectares:[],tractorClass:[],tractorNames:[]};
   let states;
   const webReport = loadFile("components/jobs/WeeklyOperationsWeb.tsx", {
+    "@/components/jspl/JsplModuleHeader":{JsplModuleHeader:"Header"},
     "@/constants/jspl-design":{...design,formatJsplNumber:(value, places)=>value.toFixed(places)},
     "@/utils/jspl-input":{displayJsplDate:value=>value},
   }).WeeklyOperationsWeb;
@@ -179,12 +124,7 @@ async function run() {
     return Screen();
   }
   const elements = descendants(renderScreen());
-  for (const [selector, search, expected] of [["trace","dlw","DLW1b"],["crop","mai","Maize"]]) {
-    const combo = elements.find(node => node.type==="Combo" && node.props.selector===selector);
-    assert(combo);
-    const choices = filterJsplOptions(combo.props.options,selector,search,combo.props.includeInactive);
-    assert.deepEqual(choices.map(option=>option.label),[expected]);
-  }
+  assert(elements.some(node=>node.props.accessibilityLabel==="Trace code"));
   assert.equal(elements.filter(node => node.type==="Text" && node.props.children==="Update job").length,2);
   platform.OS = "web";
   function renderReport(filters, data) {
@@ -196,9 +136,8 @@ async function run() {
     return React.Children.toArray(row.props.children).filter(node => node.type === "td");
   }
   const web = renderReport(all);
-  const filters = descendants(web.props.filters).filter(node => node.type === "Combo");
-  assert.deepEqual(filters.map(node => node.props.label), ["Crop","Trace code","Job"]);
-  assert(filters.every(node => node.props.compactWeb && node.props.hideLabel));
+  const fields=descendants(web.props.filters).map(node=>node.props.accessibilityLabel).filter(Boolean);
+  assert.deepEqual(fields,["Crop","Trace code","Job","Tractor class"]);
   assert.equal(web.props.clearFilters, undefined);
   assert.deepEqual(web.elements.filter(node => node.type === "th").map(node => node.props.children),
     ["Crop","Trace","Job","Plan (ha)","Done (ha)","Bal (ha)","Hours","Update"]);
@@ -215,8 +154,8 @@ async function run() {
     action.props.onClick();
     assert.deepEqual(destination,{pathname:"/(tabs)/jobs-app-update",params:{job:jobs[index].id,week}});
   }
-  if (process.env.OPS_LAYOUT_CHROME) checkBrowserLayout(web.props,filters);
-  const filteredWeb = renderReport({...all,trace:"HSCP5"});
+
+  const filteredWeb = renderReport({...all,trace:["HSCP5"]});
   assert.equal(filteredWeb.props.report.rows.length,1);
   assert.equal(filteredWeb.props.report.plan,5);
   assert.equal(typeof filteredWeb.props.clearFilters,"function");

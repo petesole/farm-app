@@ -1,10 +1,10 @@
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
-import {useCallback,useEffect,useMemo,useState} from "react";
+import {useCallback,useEffect,useState} from "react";
 import {ActivityIndicator,Alert,Platform,Pressable,ScrollView,StyleSheet,Text,View} from "react-native";
 import {Redirect,router,useFocusEffect} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {WeeklyOperationsWeb} from "@/components/jobs/WeeklyOperationsWeb";
-import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
+
 import {jsplColors as C,jsplRadii as R,jsplSpacing as S} from "@/constants/jspl-design";
 import {displayJsplDate} from "@/utils/jspl-input";
 import {labourExportXLSX} from "@/lib/labour-xlsx-export";
@@ -17,9 +17,15 @@ const monday=(value:string)=>{const d=new Date(value+"T00:00:00");d.setDate(d.ge
 const shiftWeek=(value:string,days:number)=>{const d=new Date(value+"T12:00:00");d.setDate(d.getDate()+days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const fmt=(value:number,dp=1)=>Number(value||0).toLocaleString(undefined,{minimumFractionDigits:dp,maximumFractionDigits:dp});
 const labelButton={borderWidth:1,borderColor:C.border,borderRadius:R.md,paddingHorizontal:S.md,paddingVertical:S.sm,backgroundColor:C.surface};
-type Filters={assignment:string;crop:string;trace:string;job:string;hectares:string};
-const emptyFilters=():Filters=>({assignment:"all",crop:"all",trace:"all",job:"all",hectares:"all"});
-
+const labels={crop:"Crop",trace:"Trace code",job:"Job",tractorClass:"Tractor class",tractorNames:"Tractor",hectares:"Hectares"};
+type Field=keyof typeof labels;
+type Filters=Record<Field,string[]> & {assignment:string};
+const emptyFilters=():Filters=>({assignment:"all",crop:[],trace:[],job:[],tractorClass:[],tractorNames:[],hectares:[]});
+function values(job:PlannedJob,key:Field):string[]{
+ if(key==="tractorNames")return job.tractorNames??job.assignments?.map(value=>value.split(" · ")[0])??[];
+ const value=job[key];
+ return value==null?[]:[String(value)];
+}
 export default function JobsAppScreen(){
  const [allowed,setAllowed]=useState<boolean|null>(null);
  const [isAdmin,setIsAdmin]=useState(false);
@@ -60,35 +66,14 @@ export default function JobsAppScreen(){
 
  const data=store.weeks[week]??{jobs:[],progress:[]};
  const jobs=data.jobs as PlannedJob[],entries=data.progress as ProgressEntry[];
- const assignmentMatches=(j:PlannedJob)=>filters.assignment==="all" ||
-   (filters.assignment==="assigned" ? Boolean(j.assignments?.length) : (j.unassignedHa??0)>0);
- const matching=(skip:keyof Filters|null=null)=>jobs.filter(j=>assignmentMatches(j) &&
-  (skip==="crop"||filters.crop==="all"||j.crop===filters.crop)&&
-  (skip==="trace"||filters.trace==="all"||j.trace===filters.trace)&&
-  (skip==="job"||filters.job==="all"||j.job===filters.job)&&
-  (skip==="hectares"||filters.hectares==="all"||String(j.hectares)===filters.hectares));
- const unique=(arr:string[])=>[...new Set(arr.filter(Boolean))].sort((a,b)=>a.localeCompare(b));
- const cropOptions=unique(matching("crop").map(j=>j.crop)).map(x=>({id:x,label:x}));
- const traceOptions=unique(matching("trace").map(j=>j.trace)).map(x=>({id:x,label:x}));
- const jobOptions=unique(matching("job").map(j=>j.job)).map(x=>({id:x,label:x}));
- const hectareOptions=[...new Map(matching("hectares").map(j=>[String(j.hectares),{id:String(j.hectares),label:fmt(j.hectares,2)+" ha"}])).values()];
- useEffect(()=>{
-  const allowedValues={
-   crop:new Set(matching("crop").map(j=>j.crop)),trace:new Set(matching("trace").map(j=>j.trace)),
-   job:new Set(matching("job").map(j=>j.job)),hectares:new Set(matching("hectares").map(j=>String(j.hectares)))
-  };
-  setFilters(current=>{
-   let changed=false;const next={...current};
-   (Object.keys(allowedValues) as (keyof typeof allowedValues)[]).forEach(key=>{
-    if(next[key]!=="all"&&!allowedValues[key].has(next[key])){next[key]="all";changed=true;}
-   });
-   return changed?next:current;
-  });
- },[jobs,filters]);
- const report=useMemo(()=>summarizeJobs(jobs.filter(assignmentMatches),entries,week,{
-  crop:filters.crop==="all"?undefined:filters.crop,trace:filters.trace==="all"?undefined:filters.trace,
-  job:filters.job==="all"?undefined:filters.job,hectares:filters.hectares==="all"?undefined:filters.hectares
- }),[jobs,entries,week,filters]);
+ const [openField,setOpenField]=useState<Field|null>(null);
+ const fields=Object.keys(labels) as Field[];
+ const matching=(skip?:Field)=>jobs.filter(j=>{
+   if(filters.assignment==="assigned" && !values(j,"tractorNames").length)return false;
+   if(filters.assignment==="unassigned" && !(Number(j.unassignedHa)>0))return false;
+   return fields.every(key=>key===skip || !filters[key].length || values(j,key).some(v=>filters[key].includes(v)));
+ });
+ const report=summarizeJobs(matching(),entries,week);
  const visibleIds=new Set(report.rows.map(row=>row.id));
  const measured=(data.tractorFuel??[]).filter(row=>visibleIds.has(row.jobKey) && row.totalSaving!==null);
  const budget=measured.reduce((sum,row)=>sum+row.earnedWork+row.earnedTravel,0);
@@ -111,7 +96,7 @@ export default function JobsAppScreen(){
     router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week,jobId,entry:assign?"assign":"assigned"}});
   } else router.push({pathname:"/(tabs)/jobs-app-update",params:{job:jobId,week}});
  }
- function setFilter(key:keyof Filters,value:string){setFilters(old=>({...old,[key]:value}));}
+
  function exportExcel(){
   if(Platform.OS!=="web"){Alert.alert("Excel export","Open the Jobs App on the web app to download the filtered .xlsx report.");return;}
   const columns=[{label:"Crop",field:"crop"},{label:"Trace / field",field:"trace"},{label:"Job",field:"job"},{label:"Week start",field:"week"},
@@ -126,33 +111,37 @@ export default function JobsAppScreen(){
  if(!allowed)return <Redirect href="/login"/>;
  const historicalWeeks=store.weekIndex.filter(w=>w.week!==week).sort((a,b)=>b.week.localeCompare(a.week));
  const pendingForWeek=store.pending.filter(p=>p.week===week).length;
- const options=(values:{id:string;label:string}[],allLabel:string)=>[{id:"all",label:allLabel},...values];
-
- const web = Platform.OS === "web";
- const commonFilters = <>
-      <JsplSearchCombo label="Assignment" selector="product" value={filters.assignment} onChange={v=>setFilter("assignment",String(v??"all"))}
-       options={[{id:"all",label:"All jobs"},{id:"assigned",label:"Assigned"},{id:"unassigned",label:"Not assigned"}]}/>
-      <JsplSearchCombo label="Crop" hideLabel={web} compactWeb={web} selector="crop" includeInactive value={web && filters.crop==="all" ? null : filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder={web ? "All crops" : "Choose crop"}/>
-      <JsplSearchCombo label="Trace code" hideLabel={web} compactWeb={web} selector="trace" includeInactive value={web && filters.trace==="all" ? null : filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder={web ? "All trace codes" : "Choose trace code"}/>
-      <JsplSearchCombo label="Job" hideLabel={web} compactWeb={web} selector="product" value={web && filters.job==="all" ? null : filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder={web ? "All jobs" : "Choose job"}/>
- </>;
+ const web=Platform.OS==="web";
+ const commonFilters=<View style={{gap:12,width:"100%"}}>
+   <View style={{flexDirection:"row",gap:4,flexWrap:"wrap"}}>{[["all","All"],["assigned","Assigned"],["unassigned","Not assigned"]].map(([id,label])=><Pressable key={id} accessibilityRole="button" accessibilityState={{selected:filters.assignment===id}} onPress={()=>{setFilters(old=>({...old,assignment:id,tractorNames:id==="unassigned"?[]:old.tractorNames}));setOpenField(null);}} style={[labelButton,filters.assignment===id && {backgroundColor:C.primaryDark}]}><Text style={{fontWeight:"700",color:filters.assignment===id?C.surface:C.primaryDark}}>{label}</Text></Pressable>)}</View>
+   <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"flex-start",gap:8}}>{fields.map(key=>{
+     if((web && key==="hectares") || (key==="tractorNames" && (filters.assignment==="unassigned" || !matching(key).some(j=>values(j,key).length))))return null;
+     const options=[...new Set([...filters[key],...matching(key).flatMap(j=>values(j,key))])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+     return <View key={key} style={{minWidth:132,maxWidth:260,gap:4}}>
+       <Pressable accessibilityRole="button" accessibilityLabel={labels[key]} accessibilityState={{expanded:openField===key}} style={labelButton} onPress={()=>setOpenField(openField===key?null:key)}><Text>{labels[key]} · {filters[key].length?filters[key].join(", "):"All"} ▾</Text></Pressable>
+       {openField===key && <ScrollView nestedScrollEnabled style={{maxHeight:240,backgroundColor:C.surface,borderColor:C.border,borderWidth:1,borderRadius:6}}>
+         {options.map(value=><Pressable accessibilityRole="checkbox" accessibilityLabel={value} accessibilityState={{checked:filters[key].includes(value)}} key={value} onPress={()=>setFilters(old=>({...old,[key]:old[key].includes(value)?old[key].filter(v=>v!==value):[...old[key],value]}))} style={{padding:8}}><Text>{filters[key].includes(value)?"☑":"☐"}  {value}</Text></Pressable>)}
+         {!options.length && <Text style={{padding:8}}>No options</Text>}
+       </ScrollView>}
+     </View>;
+   })}</View>
+ </View>;
  const emptyMessage = jobs.length ? "No jobs match these filters." : store.weeks[week] ? "No operations planned for this week." : web ? "This week has not been downloaded. Connect and select Refresh." : "Connect to Wi-Fi and select Refresh to download this week.";
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
-     <JsplModuleHeader title="Operations" showMain={isAdmin}/>
      <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week,entry:"planning"}})} report={report} entries={entries} fuelPanel={fuelPanel} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
        openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
-       filters={commonFilters} clearFilters={Object.values(filters).some(value=>value!=="all") ? ()=>setFilters(emptyFilters()) : undefined}
+       filters={commonFilters} clearFilters={(filters.assignment!=="all" || fields.some(key=>filters[key].length)) ? ()=>setFilters(emptyFilters()) : undefined}
        connected={connected} loading={loading} message={message} emptyMessage={emptyMessage} refresh={()=>void load()}/>
    </ScrollView>;
  }
 
  return <ScrollView contentContainerStyle={s.page}>
-  <JsplModuleHeader title={web ? "Operations" : "Jobs App"} showMain={isAdmin}/>
+  <JsplModuleHeader title="Operations" subtitle={weekLabel} showMain={isAdmin}/>
   <Pressable onPress={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{entry:"planning"}})} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
-  <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
+  <View style={s.titleRow}>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>
   <View style={s.status}><MaterialIcons name={connected?(Platform.OS === "web" ? "cloud-done" : "wifi"):"cloud-off"} size={20} color={connected?C.primary:C.warning}/><Text style={s.statusText}>{connected?(Platform.OS==="web"?"Online":"Wi-Fi connected"):"Offline"+(pendingForWeek?" · "+pendingForWeek+" waiting to sync":" · cached data")}</Text>
@@ -178,11 +167,10 @@ export default function JobsAppScreen(){
     <View style={s.card}>
       <View style={s.filterHeader}><Text style={s.section}>Filter jobs</Text><Pressable onPress={()=>setFilters(emptyFilters())} style={s.clearFilters}><Text style={s.clearFiltersText}>Clear filters</Text></Pressable></View>
       {commonFilters}
-      <JsplSearchCombo label="Hectares" selector="product" value={filters.hectares} onChange={v=>setFilter("hectares",String(v??"all"))} options={options(hectareOptions,"All areas")} placeholder="Choose area"/>
     </View>
     <View style={s.metrics}>
-      <Metric label="Plan" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
-      <Metric label="Completed" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
+      <Metric label="Planned" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
+      <Metric label="Done" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
       <Metric label="Balance" value={fmt(report.balance)+" ha"} detail={fmt(report.remainingHours)+" machine hours"}/>
 
     </View>

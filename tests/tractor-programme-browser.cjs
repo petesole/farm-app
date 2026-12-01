@@ -35,7 +35,7 @@ let browser;
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const origin="http://127.0.0.1:"+server.address().port;
   browser=await chromium.launch({executablePath:process.env.JSPL_CHROMIUM,args:["--no-sandbox"]});
-  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const page=await browser.newPage({viewport:{width:Number(process.env.OPS_VIEWPORT_WIDTH??390),height:844}});
   page.setDefaultTimeout(15000);
   await page.addInitScript(({user,token})=>{
     window.localStorage.setItem("sb-azxaymxnicrsezeoxiau-auth-token",JSON.stringify({
@@ -50,10 +50,11 @@ let browser;
     }});
     let result=[];
     if(url.pathname==="/auth/v1/user") result=user;
+    if(rpc==="tractor_class") result=[{tractor_class_id:1,class_name:"Large"}];
     if(rpc==="jobs_app_can_access") result=true;
     if(rpc==="my_farm_app_roles") result=["admin"];
     if(rpc==="jobs_app_week_data") result={jobs:[{id:key,week,crop:"Seed Maize",trace:"HSCP1",
-      job:"Ripping",hectares:30,hours:12,fuelPlanned:68,traceId:1,jobId:1,targetDap:0,sequence:1}],progress:[]};
+      job:"Ripping",hectares:30,hours:12,fuelPlanned:68,traceId:1,jobId:1,targetDap:0,sequence:1},...["Spraying","2 row planter"].map((job,i)=>({id:"extra"+i,week,crop:"Seed Maize",trace:"HSCP2",job,hectares:5,hours:2,traceId:2,jobId:2+i,targetDap:0,sequence:1}))],progress:[]};
     if(rpc==="tractor_programme_week") result=view;
     if(rpc==="tractor_daily_planning") result={...view,stock:30};
     if(rpc==="tractor_change_assignment") {
@@ -92,9 +93,18 @@ let browser;
   const assign=page.getByRole("button",{name:/^Assign tractor/});
   await assign.waitFor();
   assert.equal(await button("Update progress").count(),0);
-  await pick("Assignment","Assigned");
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await button("Job").click();
+  for(const job of ["Spraying","2 row planter"]) await page.getByRole("checkbox",{name:job,exact:true}).click();
+  assert.equal(await page.getByLabel("Weekly jobs").locator("tbody tr").count(),2);
+  await page.getByText("10.0 ha · 4.0 h",{exact:false}).first().waitFor();
+  await button("Clear filters").click();
+  await button("Tractor class").click();
+  await page.getByRole("checkbox",{name:"Large"}).click();
+  assert.equal(await page.getByLabel("Weekly jobs").locator("tbody tr").count(),1);
+  await button("Assigned").click();
   await assign.waitFor({state:"hidden"});
-  await pick("Assignment","Not assigned");
+  await button("Not assigned").click();
   await assign.click();
   await page.getByRole("button",{name:/Test Tractor.*0 jobs/}).click();
   await fill("Measured opening fuel (L)","10");
@@ -143,6 +153,6 @@ let browser;
   await button("Operations").click();
   await page.getByText("Estimated tractor fuel saving",{exact:true}).waitFor();
   assert.equal(calls.length,3);
-  console.log("Tractor web flow passed on a phone-width browser, including filters, print preview and Excel download.");
+  console.log("Tractor web flow passed in the browser, including filters, print preview and Excel download.");
 })().catch(error=>{console.error(error);process.exitCode=1;})
   .finally(async()=>{await browser?.close();server.close();});
