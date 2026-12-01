@@ -8,7 +8,7 @@ type Props = {
   entries: ProgressEntry[];
   weekLabel: string;
   currentWeek: boolean;
-  tractorSaving?: number;
+  fuelPanel?: ReactNode;
   changeWeek: (offset: number) => void;
   openTractors: () => void;
   openHistory: () => void;
@@ -88,9 +88,10 @@ export function WeeklyOperationsWeb(props: Props) {
       <span><strong>Planned</strong> {number(report.plan)} ha · {number(report.hours)} h</span>
       <span><strong>Done</strong> {number(report.done)} ha · {number(report.doneHours)} h</span>
       <span><strong>Balance</strong> {number(report.balance)} ha · {number(report.remainingHours)} h</span>
-      {props.tractorSaving!==undefined && <span><strong>Estimated tractor fuel saving</strong> {number(props.tractorSaving)} L</span>}
+
       <small>{report.rows.length} jobs · {number(fuel)} L fuel · {Math.round(report.progress ?? 0)}% done{report.unknownHours > 0 && ` · ${report.unknownHours} without a machine rate`}</small>
     </div>
+    {props.fuelPanel}
     <div className="ops-table-box">
       <table aria-label="Weekly jobs" aria-busy={props.loading}>
         <thead><tr>

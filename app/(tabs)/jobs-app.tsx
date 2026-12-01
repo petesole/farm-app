@@ -89,11 +89,22 @@ export default function JobsAppScreen(){
   crop:filters.crop==="all"?undefined:filters.crop,trace:filters.trace==="all"?undefined:filters.trace,
   job:filters.job==="all"?undefined:filters.job,hectares:filters.hectares==="all"?undefined:filters.hectares
  }),[jobs,entries,week,filters]);
- const filteredTractorSavings=report.rows.flatMap(row=>{
-  const value=data.tractorSavings?.[row.id];
-  return value===undefined ? [] : [value];
- });
- const tractorSaving=filteredTractorSavings.length ? filteredTractorSavings.reduce((sum,value)=>sum+value,0) : undefined;
+ const visibleIds=new Set(report.rows.map(row=>row.id));
+ const measured=(data.tractorFuel??[]).filter(row=>visibleIds.has(row.jobKey) && row.totalSaving!==null);
+ const budget=measured.reduce((sum,row)=>sum+row.earnedWork+row.earnedTravel,0);
+ const used=measured.reduce((sum,row)=>sum+(row.workingUsed??0)+(row.travelUsed??0),0);
+ const fuelMetrics=[
+  ["Budget for work done",budget],["Estimated used",used],
+  ["Working fuel saving",measured.reduce((sum,row)=>sum+(row.workingSaving??0),0)],
+  ["Travel fuel saving",measured.reduce((sum,row)=>sum+(row.travelSaving??0),0)],
+  ["Estimated tractor fuel saving",budget-used]
+ ] as const;
+ const fuelPanel=<View style={s.metrics}>{fuelMetrics.map(([label,value],index)=>
+   <View key={label} style={s.metric}><Text style={s.metricLabel}>{label}</Text>
+    <Text style={[s.metricValue,index>=2 && measured.length>0 ? {color:value<0?C.danger:C.primary}:{}]}>
+     {measured.length ? fmt(value)+" L" : "—"}</Text>
+    {index===4 && budget>0 && <Text style={s.metricDetail}>{fmt(100*(budget-used)/budget)}% of budget</Text>}
+   </View>)}</View>;
  const weekLabel=displayJsplDate(week)+" – "+displayJsplDate(shiftWeek(week,6));
  function updateJob(jobId:string,assign=false) {
   if(jobs.find(job=>job.id===jobId)?.tractorProgramme) {
@@ -129,7 +140,7 @@ export default function JobsAppScreen(){
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
      <JsplModuleHeader title="Operations" showMain={isAdmin}/>
-     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week}})} report={report} entries={entries} tractorSaving={tractorSaving} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week}})} report={report} entries={entries} fuelPanel={fuelPanel} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
        openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
@@ -173,8 +184,9 @@ export default function JobsAppScreen(){
       <Metric label="Plan" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
       <Metric label="Completed" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
       <Metric label="Balance" value={fmt(report.balance)+" ha"} detail={fmt(report.remainingHours)+" machine hours"}/>
-      {tractorSaving!==undefined && <Metric label="Tractor fuel saving" value={fmt(tractorSaving)+" L"} detail="Estimated from reported work"/>}
+
     </View>
+    {fuelPanel}
     <View style={s.reportActions}>
       <Pressable onPress={printReport} style={s.action}><Text style={s.actionText}>Print</Text></Pressable>
       <Pressable onPress={exportExcel} style={s.primaryAction}><Text style={s.primaryActionText}>Export to Excel</Text></Pressable>

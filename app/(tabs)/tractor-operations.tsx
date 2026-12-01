@@ -169,10 +169,11 @@ export default function TractorOperations() {
       {days.length===0 && <Text>{fuelEntry ? "No open tractor programme for today." : "No tractor programmes for this week."}</Text>}
       {days.map(day=><View style={styles.card} key={day.id}>
         <Text style={styles.heading}>{day.vehicle_name} · {displayJsplDate(day.work_date)} · #{day.id}</Text>
-        {day.lines.map(line=><Text key={line.id}>{line.crop} · {line.trace} · {line.job} · {fmt(line.plannedHa)} ha</Text>)}
+        {day.lines.map(line=><Text key={line.id}>{line.crop} · {line.trace} · {line.job} · {fmt(line.plannedHa)} ha · {fmt(line.hours*line.plannedHa/line.hectares)} productive h · {litres(line.workingLitres*line.plannedHa/line.hectares)} working · {litres(line.tripLitres*line.trips)} travel</Text>)}
         <Text>Opening {litres(day.opening)} · Issued {litres(day.issued)} · {day.report
           ? "Carry-forward "+litres(day.report.closing) : "Fuel still requested "+litres(remainingTractorDraw(day))}</Text>
         {!day.cancelled_at && <Text>{fmt(day.lines.reduce((sum,line)=>sum+line.hours*line.plannedHa/line.hectares,0))} budget hours · Requested {litres(day.working_requested+day.travel_requested)}</Text>}
+        {day.report && <DailyEfficiency rows={tractorReportRows(day)}/>}
         {day.report && <Text>{fmt(day.report.actual_hours)} actual hours · Estimated fuel saving {litres(tractorReportRows(day).reduce((total,row)=>total + (row.totalSaving??0),0))}</Text>}
         {day.cancelled_at ? <Text>Cancelled · {day.cancellation_reason}</Text> : <View style={styles.row}>
           {data.canIssue && online && day.work_date===today && !day.report && remainingTractorDraw(day)>0 &&
@@ -361,7 +362,7 @@ function ReportForm({day,manage,queued,pool,busy,save,error}:{
   }
   const savings=valid && fuel ? tractorReportRows({...day,report:{id:0,lines:actuals,closing:num(closing),
     travel:num(travel),actual_hours:num(hours),note,classification}}) : [];
-  const earnedHours=savings.reduce((sum,row)=>sum+row.earnedHours,0);
+
   return <View style={styles.card}>
     <Text style={styles.heading}>{day.vehicle_name} · {displayJsplDate(day.work_date)} · #{day.id}</Text>
     <Text>Opening {litres(day.opening)} · Issued {litres(day.issued)}</Text>
@@ -400,7 +401,7 @@ function ReportForm({day,manage,queued,pool,busy,save,error}:{
     </View>
     <Input label={day.report ? "Correction reason" : "Changes / exceptions"} value={note} onChange={setNote}/>
     {fuel && <Text>Consumed {litres(fuel.consumed)} · Working estimate {litres(fuel.workingEstimated)} · Carry-forward {litres(fuel.closing)}</Text>}
-    {!!savings.length && <Text>Budget-equivalent hours achieved {fmt(earnedHours)} · Hours efficiency {num(hours)>0 ? fmt(100*earnedHours/num(hours))+"%" : "—"} · Estimated fuel saving {litres(savings.reduce((sum,row)=>sum+(row.totalSaving??0),0))}</Text>}
+    {!!savings.length && <DailyEfficiency rows={savings}/>}
     <Button label={day.report ? "Save correction" : "Save end-of-day report"}
       disabled={!loaded || busy || !valid || !fuel || ((Boolean(day.report) || actuals.some((line,index)=>line.actualHa>(allLines[index]?.plannedHa??0))) && !note.trim())}
       onPress={()=>void save("tractor_programme_close",{p_day:day.id,p_lines:actuals,p_closing:num(closing),p_travel:num(travel),
@@ -426,6 +427,21 @@ const columns = [
   ...measureKeys.map(field=>({field,label:measures[field]})),
   {field:"location",label:"Actual location / route"},{field:"note",label:"Changes / exceptions"},
 ];
+function DailyEfficiency({rows}:{rows:ReturnType<typeof tractorReportRows>}) {
+  const sum=(key:"plannedHours"|"earnedHours"|"plannedHa"|"doneHa"|"earnedWork"|"workingUsed"|"workingSaving"|"travelSaving")=>
+    rows.reduce((total,row)=>total+(row[key]??0),0);
+  const planned=sum("plannedHours");
+  return <View style={styles.card}>
+    <Text style={styles.heading}>Daily tractor efficiency</Text>
+    <Text>Planned productive hours {fmt(planned)} h · Budget-equivalent work achieved {fmt(sum("earnedHours"))} h</Text>
+    <Text>Productive target {fmt(sum("plannedHa"))} ha · Actual completed {fmt(sum("doneHa"))} ha</Text>
+    <Text>Productivity against plan {planned>0 ? fmt(100*sum("earnedHours")/planned)+"%" : "—"}</Text>
+    <Text>Working fuel budget for completed work {litres(sum("earnedWork"))} · Working fuel used (estimated) {litres(sum("workingUsed"))}</Text>
+    <Text style={{color:sum("workingSaving")<0?C.danger:C.primary}}>Working fuel saving {litres(sum("workingSaving"))}</Text>
+    <Text style={{color:sum("travelSaving")<0?C.danger:C.primary}}>Travel fuel saving {litres(sum("travelSaving"))}</Text>
+  </View>;
+}
+
 function Weekly({days,targets,week}:{days:TractorDay[];targets:TractorWeeklyTarget[];week:string}) {
   const [daily,setDaily]=useState(false);
   const [filters,setFilters]=useState<Partial<Record<Dimension,string>>>({});

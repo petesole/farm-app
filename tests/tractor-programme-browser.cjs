@@ -117,6 +117,7 @@ let browser;
   await fill("Closing tank fuel (L)","20");
   await fill("Estimated travel fuel (L)","7");
   await button("Save end-of-day report").click();
+  await page.getByText("Productivity against plan 60%",{exact:true}).waitFor();
   await page.getByText("6 actual hours · Estimated fuel saving 4 L").waitFor();
   await button("Weekly efficiency").click();
   await page.getByText("30 ha planned · 12 ha completed · 18 ha outstanding · 40% completed").waitFor();

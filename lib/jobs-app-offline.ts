@@ -5,7 +5,7 @@ import {jobsConnectionAllowed,type PlannedJob,type ProgressEntry} from "@/lib/jo
 import {weeklyTractorRows,type TractorWeek} from "@/lib/tractor-programme";
 
 export type QueuedProgress=ProgressEntry&{week:string;traceId:number;jobIdNumber:number;targetDap:number;sequence:number};
-export type JobsWeekData={jobs:PlannedJob[];progress:ProgressEntry[];tractorSavings?:Record<string,number>};
+export type JobsWeekData={jobs:PlannedJob[];progress:ProgressEntry[];tractorFuel?:ReturnType<typeof weeklyTractorRows>};
 export type JobsStore={weeks:Record<string,JobsWeekData>;weekIndex:Array<{week:string;jobs:number;reports:number}>;pending:QueuedProgress[];lastSync:string|null};
 const KEY="jspl.jobs-app.v1";
 const ACCESS_KEY="jspl.jobs-app.access.v1";
@@ -94,8 +94,7 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
   if (tractorResult.status==="fulfilled" && !tractorResult.value.error) {
     const tractor = tractorResult.value.data as TractorWeek|null;
     const targets = new Map((tractor?.targets??[]).map(target=>[target.id,target]));
-    remote.tractorSavings = Object.fromEntries(weeklyTractorRows(tractor?.targets??[],tractor?.days??[])
-      .flatMap(row=>row.totalSaving===null ? [] : [[row.jobKey,row.totalSaving]]));
+    remote.tractorFuel=weeklyTractorRows(tractor?.targets??[],tractor?.days??[]);
     remote.jobs = remote.jobs.map(job=>{
       const target=targets.get(job.id);
       const assignments=(tractor?.days??[]).filter(day=>!day.cancelled_at && !day.report)
