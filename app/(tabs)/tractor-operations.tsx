@@ -206,18 +206,26 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
   const [trace,setTrace] = useState("");
   const [hectares,setHectares] = useState("");
   const [trips,setTrips] = useState("0");
-  const [working,setWorking] = useState("0");
-  const [travel,setTravel] = useState("0");
+  const [working,setWorking] = useState<string|null>(null);
+  const [travel,setTravel] = useState<string|null>(null);
   const [opening,setOpening] = useState("");
-  const [lines,setLines] = useState<ProgrammeLine[]>([]);
+  const [lines,setLines] = useState<(ProgrammeLine & {working:number;travel:number})[]>([]);
   const tractor=data.vehicles.find(row=>String(row.vehicle_id)===vehicle);
   const pool=data.jobs.filter(row=>row.tractor_class_id===tractor?.tractor_class_id && row.available>0 && !lines.some(line=>line.job.id===row.id));
   const choices=(values:string[])=>[...new Set(values)].sort().map(value=>({id:value,label:value}));
   const visibleJobs=pool.filter(row=>(!crop || row.crop===crop) && (!trace || row.trace===trace));
   const selected=pool.find(row=>row.id===job);
+  const rate=selected ? selected.working_litres/selected.hectares : 0;
+  const expectedWork=rate*num(hectares);
+  const expectedTravel=(selected?.trip_litres??0)*num(trips);
+  const suggested=(value:number)=>Number.isFinite(value) && value>=0 ? String(Math.round(value*1000)/1000) : "";
+  const workInput=working??suggested(expectedWork);
+  const travelInput=travel??suggested(expectedTravel);
+  const workTotal=lines.reduce((sum,line)=>sum+line.working,0);
+  const travelTotal=lines.reduce((sum,line)=>sum+line.travel,0);
   let totals:ReturnType<typeof programmeTotals>|null=null;
   try {
-    if(tractor && lines.length) totals=programmeTotals(lines,tractor.tractor_class_id,num(working),num(travel),tractor.opening??num(opening));
+    if(tractor && lines.length) totals=programmeTotals(lines,tractor.tractor_class_id,workTotal,travelTotal,tractor.opening??num(opening));
   } catch {/* Incomplete inputs remain editable. */}
   return <View style={styles.card}>
     <View style={styles.row}>
@@ -230,7 +238,7 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
     {tractor && <>
       {tractor.opening!==null && <Text>Carried forward {litres(tractor.opening)}</Text>}
       {lines.map(line=><View key={line.job.id} style={styles.row}>
-        <Text>{data.jobs.find(row=>row.id===line.job.id)?.trace} · {data.jobs.find(row=>row.id===line.job.id)?.job} · {fmt(line.hectares)} ha · {line.trips} return trips</Text>
+        <Text>{data.jobs.find(row=>row.id===line.job.id)?.trace} · {data.jobs.find(row=>row.id===line.job.id)?.job} · {fmt(line.hectares)} ha · {line.trips} return trips · Requested {litres(line.working)} working + {litres(line.travel)} travel</Text>
         <Button label="Remove" onPress={()=>setLines(old=>old.filter(row=>row.job.id!==line.job.id))}/>
       </View>)}
       <View style={styles.row}>
@@ -242,42 +250,42 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
       <Text style={styles.heading}>Available jobs ({visibleJobs.length})</Text>
       {visibleJobs.map(row=><Pressable key={row.id} accessibilityRole="button"
         accessibilityState={{selected:job===row.id}}
-        onPress={()=>{setJob(row.id);setHectares(String(row.available));}}
+        onPress={()=>{setJob(row.id);setHectares(String(row.available));setTrips("0");setWorking(null);setTravel(null);}}
         style={[styles.input,job===row.id && {borderColor:C.primary,borderWidth:2}]}>
         <Text style={styles.label}>{row.crop} · {row.trace} · {row.job} · {fmt(row.available)} ha available</Text>
       </Pressable>)}
       {!visibleJobs.length && <Text>No matching jobs with available hectares this week.</Text>}
-      {selected && <Text style={styles.label}>Selected: {selected.trace} · {selected.job}</Text>}
+      {selected && <><Text style={styles.label}>{selected.trace} · {selected.job}</Text>
       <View style={styles.row}>
         <Input label="Planned hectares" value={hectares} onChange={setHectares} decimal/>
         <Input label="Return trips" value={trips} onChange={setTrips} decimal/>
-        <Button label="Add job" disabled={!selected} onPress={()=>{
+      </View>
+      <Text>Expected working fuel: {suggested(expectedWork) || "—"} L at {fmt(rate)} L/ha</Text>
+      <Text>Expected travel fuel: {suggested(expectedTravel) || "—"} L at {fmt(selected.trip_litres)} L/return trip</Text>
+      <View style={styles.row}>
+        <Input label="Working fuel requested (L)" value={workInput} onChange={setWorking} decimal/>
+        <Input label="Travel fuel requested (L)" value={travelInput} onChange={setTravel} decimal/>
+        <Button label="Add job" disabled={![num(workInput),num(travelInput)].every(v=>Number.isFinite(v) && v>=0)} onPress={()=>{
           const ha=num(hectares),count=num(trips);
           if(!selected || !(ha>0 && ha<=selected.available) || !Number.isInteger(count) || count<0 || count>100){
             error("Enter available hectares and a whole number of return trips.");return;
           }
           const next=[...lines,{job:{id:selected.id,tractorClassId:selected.tractor_class_id,hectares:selected.hectares,
-            hours:selected.hours,workingLitres:selected.working_litres,tripLitres:selected.trip_litres},hectares:ha,trips:count}];
-          const estimate=programmeTotals(next,tractor.tractor_class_id,0,0,0);
-          setWorking(String(Math.round(estimate.workingBudget*1000)/1000));
-          setTravel(String(Math.round(estimate.travelAllowance*1000)/1000));
+            hours:selected.hours,workingLitres:selected.working_litres,tripLitres:selected.trip_litres},hectares:ha,trips:count,working:num(workInput),travel:num(travelInput)}];
           setLines(next);setJob("");setHectares("");setTrips("0");error("");
         }}/>
       </View>
-      <View style={styles.row}>
-        <Input label="Working fuel requested (L)" value={working} onChange={setWorking} decimal/>
-        <Input label="Travel fuel requested (L)" value={travel} onChange={setTravel} decimal/>
-      </View>
+      </>}
       {totals && <>
         <Text>{fmt(totals.hectares)} ha · {fmt(totals.hours)} productive hours · Working budget {litres(totals.workingBudget)} · Travel allowance {litres(totals.travelAllowance)}</Text>
         <Text>Proposed saving {litres(totals.proposedSaving)} · Recommended draw {litres(totals.recommendedIssue)}</Text>
       </>}
-      <Button label="Save programme" disabled={busy || !totals} onPress={()=>{
+      <Button label="Save programme" disabled={busy || !totals || Boolean(selected)} onPress={()=>{
         const parsed=parseJsplDateInput(date);
         if(!parsed || parsed<today || tractorWeekStart(parsed)!==week) {error("Choose today or a future date in the selected week.");return;}
         void save("tractor_programme_plan",{p_vehicle:tractor.vehicle_id,p_date:parsed,
           p_lines:lines.map(line=>({id:line.job.id,hectares:line.hectares,trips:line.trips})),
-          p_working:num(working),p_travel:num(travel),p_opening:tractor.opening??num(opening)});
+          p_working:workTotal,p_travel:travelTotal,p_opening:tractor.opening??num(opening)});
       }}/>
     </>}
   </View>;
