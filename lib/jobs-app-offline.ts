@@ -98,7 +98,10 @@ export async function refreshJobsWeek(week:string):Promise<RefreshResult>{
       .flatMap(row=>row.totalSaving===null ? [] : [[row.jobKey,row.totalSaving]]));
     remote.jobs = remote.jobs.map(job=>{
       const target=targets.get(job.id);
-      return target ? {...job,tractorProgramme:true,hectares:target.hectares,hours:target.hours,
+      const assignments=(tractor?.days??[]).filter(day=>!day.cancelled_at && !day.report)
+        .flatMap(day=>day.lines.filter(line=>line.id===job.id).map(line=>day.vehicle_name+" · "+line.plannedHa+" ha"));
+      return target ? {...job,tractorProgramme:true,assignments,
+        unassignedHa:tractor?.jobs.find(row=>row.id===job.id)?.available??0,hectares:target.hectares,hours:target.hours,
         fuelPlanned:target.workingLitres+target.travelLitres} : job;
     });
     const visible = new Set(remote.jobs.map(job=>job.id));

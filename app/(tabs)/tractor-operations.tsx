@@ -37,7 +37,7 @@ function Combo({label,value,onChange,options}:{label:string;value:string;onChang
 }
 
 export default function TractorOperations() {
-  const params = useLocalSearchParams<{entry?:string;vehicle?:string;week?:string}>();
+  const params = useLocalSearchParams<{entry?:string;vehicle?:string;week?:string;jobId?:string}>();
   const fuelEntry = params.entry === "fuel";
   const fuelManagement = params.entry === "management";
   const today = tractorToday();
@@ -50,7 +50,7 @@ export default function TractorOperations() {
   const [data,setData] = useState<TractorWeek|null>(null);
   const [pending,setPending] = useState<number[]>([]);
   const [online,setOnline] = useState(false);
-  const [screen,setScreen] = useState<"list"|"plan"|"issue"|"report"|"cancel"|"weekly">("list");
+  const [screen,setScreen] = useState<"list"|"plan"|"issue"|"report"|"cancel"|"weekly">(params.entry==="assign" ? "plan" : "list");
   const [selected,setSelected] = useState<TractorDay|null>(null);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -58,7 +58,7 @@ export default function TractorOperations() {
   const saving = useRef(false);
   const loadVersion = useRef(0);
   const [queuedDay,setQueuedDay] = useState<number|null>(null);
-  const request = useRef("");
+  const request = useRef(tractorRequestId());
   const transaction = useRef<{fingerprint:string}|null>(null);
 
   const load = useCallback(async () => {
@@ -135,7 +135,7 @@ export default function TractorOperations() {
     } finally { saving.current=false; setBusy(false); }
   }
 
-  const days = (data?.days??[]).filter(day => !fuelEntry || (
+  const days = (data?.days??[]).filter(day=>params.entry!=="assigned" || (!day.cancelled_at && !day.report && day.lines.some(line=>line.id===params.jobId))).filter(day => !fuelEntry || (
     (!params.vehicle || day.vehicle_id===Number(params.vehicle)) && day.work_date===today && !day.cancelled_at && !day.report
   ));
   function chooseWeek() {
@@ -186,7 +186,7 @@ export default function TractorOperations() {
         </View>}
       </View>)}
     </>}
-    {data && screen==="plan" && <PlanForm data={data} today={today} week={week} busy={busy} save={save} error={setError}/>}
+    {data && screen==="plan" && <PlanForm initialJob={params.entry==="assign"?params.jobId:undefined} data={data} today={today} week={week} busy={busy} save={save} error={setError}/>}
     {selected && screen==="issue" && <IssueForm day={selected}
       meter={Boolean(data?.vehicles.find(v=>v.vehicle_id===selected.vehicle_id)?.has_meter)} busy={busy} save={save}/>}
     {selected && screen==="report" && <ReportForm day={selected} manage={Boolean(data?.canManage)}
@@ -198,7 +198,7 @@ export default function TractorOperations() {
 }
 
 type Save = (rpc:string,payload:Record<string,unknown>)=>Promise<void>;
-function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:string;week:string;busy:boolean;save:Save;error:(text:string)=>void}) {
+function PlanForm({initialJob,data,today,week,busy,save,error}:{initialJob?:string;data:TractorWeek;today:string;week:string;busy:boolean;save:Save;error:(text:string)=>void}) {
   const [date,setDate] = useState(displayJsplDate(today>=week && tractorWeekStart(today)===week ? today : week));
   const [vehicle,setVehicle] = useState("");
   const [job,setJob] = useState("");
@@ -210,6 +210,7 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
   const [travel,setTravel] = useState<string|null>(null);
   const [opening,setOpening] = useState("");
   const [lines,setLines] = useState<(ProgrammeLine & {working:number;travel:number})[]>([]);
+  const initial=data.jobs.find(row=>row.id===initialJob);
   const tractor=data.vehicles.find(row=>String(row.vehicle_id)===vehicle);
   const pool=data.jobs.filter(row=>row.tractor_class_id===tractor?.tractor_class_id && row.available>0 && !lines.some(line=>line.job.id===row.id));
   const choices=(values:string[])=>[...new Set(values)].sort().map(value=>({id:value,label:value}));
@@ -230,8 +231,8 @@ function PlanForm({data,today,week,busy,save,error}:{data:TractorWeek;today:stri
   return <View style={styles.card}>
     <View style={styles.row}>
       <Input label="Work date" value={date} onChange={setDate}/>
-      <Combo label="Tractor" value={vehicle} onChange={value=>{setVehicle(value);setLines([]);setJob("");setCrop("");setTrace("");setOpening("");}}
-        options={data.vehicles.filter(row=>!row.openDay && (row.opening!==null || data.canManage))
+      <Combo label="Tractor" value={vehicle} onChange={value=>{setVehicle(value);setLines([]);setJob(initial?.id??"");setHectares(String(initial?.available??""));setWorking(null);setTravel(null);setTrips("0");setCrop("");setTrace("");setOpening("");}}
+        options={data.vehicles.filter(row=>(!initial || row.tractor_class_id===initial.tractor_class_id) && !row.openDay && (row.opening!==null || data.canManage))
           .map(row=>({id:String(row.vehicle_id),label:row.vehicle_name}))}/>
       {tractor && tractor.opening===null && <Input label="Measured opening fuel (L)" value={opening} onChange={setOpening} decimal/>}
     </View>

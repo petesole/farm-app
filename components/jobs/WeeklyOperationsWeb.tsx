@@ -12,7 +12,7 @@ type Props = {
   changeWeek: (offset: number) => void;
   openTractors: () => void;
   openHistory: () => void;
-  updateJob: (jobId: string) => void;
+  updateJob: (jobId: string, assign?:boolean) => void;
   exportExcel: () => void;
   manageUsers?: () => void;
   filters: ReactNode;
@@ -112,6 +112,10 @@ export function WeeklyOperationsWeb(props: Props) {
               <td className="ops-number">{number(row.plan)}</td><td className="ops-number">{number(row.done)}</td>
               <td className="ops-number">{number(row.balance)}</td><td className="ops-number">{row.plannedHours === null ? "—" : number(row.plannedHours)}</td>
               <td className="ops-action">{row.completed ? "Completed" : row.plan <= 0 ? "No hectares left" :
+                row.tractorProgramme ? <div><div>{row.assignments?.join(", ") || "Not assigned"}</div>
+                  {!!row.assignments?.length && <button onClick={()=>props.updateJob(row.id)}>Update progress</button>}
+                  {(row.unassignedHa??0)>0 && <button onClick={()=>props.updateJob(row.id,true)}>Assign tractor · {number(row.unassignedHa??0)} ha</button>}
+                </div> :
                 <button className="ops-primary" aria-label={`Update job: ${row.job}, ${row.trace}`} onClick={() => props.updateJob(row.id)}>Update job</button>}</td>
             </tr>;
           })}

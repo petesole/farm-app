@@ -87,8 +87,14 @@ let browser;
     await page.getByRole("button",{name:value,exact:true}).click();
   }
   await page.goto(origin+"/jobs-app");
-  await button("Plan tractor jobs").click();
-  await button("Plan tractor jobs").click();
+  const assign=page.getByRole("button",{name:/^Assign tractor/});
+  await assign.waitFor();
+  assert.equal(await button("Update progress").count(),0);
+  await pick("Assignment","Assigned");
+  await assign.waitFor({state:"hidden"});
+  await pick("Assignment","Not assigned");
+  await assign.click();
+  await page.getByLabel("Tractor",{exact:true}).and(page.getByPlaceholder("Search...",{exact:true})).waitFor();
   await pick("Tractor","Test Tractor");
   await fill("Measured opening fuel (L)","10");
   await button("Seed Maize · HSCP1 · Ripping · 30 ha available").click();
