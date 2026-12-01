@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
-import {useFocusEffect, useLocalSearchParams} from "expo-router";
+import {router, useFocusEffect, useLocalSearchParams} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
 import {jsplColors as C, jsplRadii as R, jsplSpacing as S} from "@/constants/jspl-design";
@@ -199,15 +199,15 @@ export default function TractorOperations() {
 }
 
 type Save = (rpc:string,payload:Record<string,unknown>)=>Promise<void>;
-function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
-  const [date,setDate]=useState(today);
+export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:string;task?:{date:string;vehicle:number;id:string;area:string}}) {
+  const [date,setDate]=useState(task?.date??today);
   const [dateInput,setDateInput]=useState(displayJsplDate(today));
   const [data,setData]=useState<(TractorWeek & {stock:number})|null>(null);
-  const [vehicle,setVehicle]=useState<number|null>(null);
-  const [activeJob,setActiveJob]=useState("");
+  const [vehicle,setVehicle]=useState<number|null>(task?.vehicle??null);
+  const activeJob=task?.id;
   const [adding,setAdding]=useState(false);
   const [removing,setRemoving]=useState("");
-  const [ha,setHa]=useState("");
+  const [ha,setHa]=useState(task?.area??"");
   const [trips,setTrips]=useState("0");
   const [work,setWork]=useState<string|null>(null);
   const [travel,setTravel]=useState<string|null>(null);
@@ -224,7 +224,7 @@ function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
     if(result.error)throw new Error(result.error.message);
     setData(result.data);
   },[date]);
-  useEffect(()=>{setData(null);void refresh().catch(e=>setNotice(message(e)));return ()=>{version.current++;};},[refresh]);
+  useFocusEffect(useCallback(()=>{void refresh().catch(e=>setNotice(message(e)));return ()=>{version.current++;};},[refresh]));
   const days=(data?.days??[]).filter(d=>d.work_date===date && !d.cancelled_at);
   const required=Math.round(days.reduce((sum,d)=>sum+(d.report?0:remainingTractorDraw(d)),0)*1000)/1000;
   const tractor=data?.vehicles.find(v=>v.vehicle_id===vehicle);
@@ -236,8 +236,11 @@ function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
   const suggested=(amount:number)=>Number.isFinite(amount)&&amount>=0?String(Math.round(amount*1000)/1000):"";
   const workText=work??suggested(workingBudget),travelText=travel??suggested(travelBudget);
   const saving=(budget:number,requested:string)=>Number.isFinite(budget-num(requested))?litres(budget-num(requested)):"—";
-  function choose(id:string,area:number){setActiveJob(id);setHa(String(area));setTrips("0");setWork(null);setTravel(null);}
-  function reset(){setAdding(false);setRemoving("");setActiveJob("");setWork(null);setTravel(null);}
+  function choose(id:string,area:number,tractorId=vehicle){
+    setAdding(false);
+    router.push({pathname:"/tractor-task",params:{date,vehicle:String(tractorId),id,area:String(area)}} as never);
+  }
+  function reset(){setAdding(false);setRemoving("");setWork(null);setTravel(null);}
   async function change(action:"add"|"remove",id:string){
     if(lock.current)return;
     const payload={p_vehicle:vehicle,p_date:date,p_action:action,p_job:id,p_ha:action==="add"?num(ha):null,p_trips:action==="add"?num(trips):null,
@@ -250,8 +253,50 @@ function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
     try{
       const {error,status}=await supabase.rpc("tractor_change_assignment",{...payload,p_request:intent.current.id});
       if(error){if(status>=400&&status<500&&status!==408)intent.current=null;throw new Error(error.message);}
-      await refresh();intent.current=null;reset();
+      intent.current=null;
+      if(task && router.canGoBack()){router.back();return;}
+      await refresh();reset();
     }catch(e){setNotice(message(e));}finally{lock.current=false;setBusy(false);}
+  }
+  if(task){
+    if(!data || !tractor || !job || day?.report || date<today)return <Text>{notice || (data?"This task is no longer available for assignment.":"Loading tractor programme…")}</Text>;
+    const lines=day?.lines??[];
+    const hours=lines.reduce((sum,l)=>sum+l.hours*l.plannedHa/l.hectares,0);
+    const onboard=day?day.opening+day.issued:tractor.opening??num(opening);
+    const requested=num(workText)+num(travelText);
+    const expected=workingBudget+travelBudget;
+    const difference=expected-requested;
+    const quantity=(n:number)=>Number.isFinite(n)?litres(n):"—";
+    const committed=(day?.working_requested??0)+(day?.travel_requested??0);
+    const valid=num(ha)>0 && num(ha)<=job.available && Number.isInteger(num(trips)) && num(trips)>=0 && num(trips)<=100 && num(workText)>=0 && num(travelText)>=0 && Number.isFinite(onboard) && onboard>=0;
+    return <View style={{gap:16}}>
+      <View style={styles.banner}><Text style={styles.pageTitle}>{tractor.vehicle_name}</Text><Text style={styles.heading}>{displayJsplDate(date)}</Text></View>
+      <View style={styles.card}><Text style={styles.section}>Allocated jobs</Text>
+        {lines.length ? <ScrollView horizontal><View>
+          <View style={[styles.tableRow,styles.greyHead]}>{["Trace","Job","Planned ha","Productive hrs","Expected working fuel"].map(h=><Text key={h} style={styles.programCell}>{h}</Text>)}</View>
+          {lines.map(l=><View key={l.id} style={styles.tableRow}>{[l.trace,l.job,fmt(l.plannedHa)+" ha",fmt(l.hours*l.plannedHa/l.hectares)+" h",litres(l.workingLitres*l.plannedHa/l.hectares)].map((v,i)=><Text key={i} style={styles.programCell}>{v}</Text>)}</View>)}
+        </View></ScrollView>:<Text>No jobs allocated yet.</Text>}
+        <Text>Daily target 8 h · Allocated {fmt(hours)} h · {hours>8?"Over target":"Available"} {fmt(Math.abs(8-hours))} h</Text>
+      </View>
+      <View style={styles.card}><Text style={styles.section}>{job.trace} · {job.job}</Text>
+        <Text>{job.crop} · {fmt(job.available)} ha available · {fmt(job.hours*num(ha||"0")/job.hectares)} productive h planned</Text>
+        <View style={styles.row}><Input label="Planned hectares" value={ha} onChange={setHa} decimal/><Input label="Return trips" value={trips} onChange={setTrips} decimal/></View>
+      </View>
+      <View style={styles.card}><Text style={styles.section}>Fuel saving</Text>
+        <Text>Working rate {fmt(job.working_litres/job.hectares)} L/ha · Return trips {trips || "0"} × {litres(job.trip_litres)}</Text>
+        <View style={[styles.fuelRow,styles.greyHead]}>{["Fuel","Expected","Requested","Proposed saving"].map(v=><Text key={v} style={styles.fuelCell}>{v}</Text>)}</View>
+        {([{name:"Working",budget:workingBudget,value:workText,set:setWork},{name:"Travel",budget:travelBudget,value:travelText,set:setTravel}]).map(r=><View key={r.name} style={styles.fuelRow}>
+          <Text style={styles.fuelCell}>{r.name}</Text><Text style={styles.fuelCell}>{quantity(r.budget)}</Text>
+          <View style={styles.fuelCell}><TextInput style={styles.input} accessibilityLabel={r.name+" fuel requested (L)"} inputMode="decimal" value={r.value} onChangeText={r.set}/></View>
+          <Text style={[styles.fuelCell,r.budget<num(r.value)?styles.error:styles.gain]}>{saving(r.budget,r.value)}</Text>
+        </View>)}
+        <View style={[styles.fuelRow,{backgroundColor:C.successTint}]}>{["Total",quantity(expected),quantity(requested),quantity(difference)+(expected>0 && Number.isFinite(difference)?" ("+fmt(difference*100/expected)+"%)":"")].map((v,i)=><Text key={i} style={[styles.fuelCell,i===3 && (difference<0?styles.error:styles.gain)]}>{v}</Text>)}</View>
+      </View>
+      {!day && tractor.opening===null && <Input label="Measured opening fuel (L)" value={opening} onChange={setOpening} decimal/>}
+      <View style={styles.banner}><Text style={styles.summary}>Fuel on tractor  {quantity(onboard)}</Text><Text style={styles.summary}>Recommended new issue  {quantity(Math.max(0,committed+requested-onboard))}</Text>
+        <Button label="Confirm tractor programme" disabled={busy||!valid} onPress={()=>void change("add",job.id)}/></View>
+      {!!notice && <Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
+    </View>;
   }
   return <View style={styles.card}>
     {!!notice && <Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
@@ -267,7 +312,7 @@ function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
         return <Pressable accessibilityRole="button" key={v.vehicle_id} style={styles.card} onPress={()=>{
           setVehicle(v.vehicle_id);setOpening("");reset();setNotice("");
           const initial=data.jobs.find(j=>j.id===initialJob && j.tractor_class_id===v.tractor_class_id && j.available>0 && !lines.some(l=>l.id===j.id));
-          if(initial){setAdding(true);choose(initial.id,initial.available);}
+          if(initial)choose(initial.id,initial.available,v.vehicle_id);
         }}>
           <Text style={styles.heading}>{v.vehicle_name}</Text>
           <Text>{lines.length} jobs · {fmt(lines.reduce((n,l)=>n+l.plannedHa,0))} ha · {fmt(lines.reduce((n,l)=>n+l.hours*l.plannedHa/l.hectares,0))} productive h · {litres((d?.working_requested??0)+(d?.travel_requested??0))} assigned</Text>
@@ -296,21 +341,7 @@ function DailyPlanning({initialJob,today}:{initialJob?:string;today:string}) {
       {adding && <>
         {jobs.map(j=><Button key={j.id} label={j.crop+" · "+j.trace+" · "+j.job+" · "+fmt(j.available)+" ha available"} onPress={()=>choose(j.id,j.available)}/>)}
         {!jobs.length && <Text>No compatible jobs with available hectares.</Text>}
-        {job && <>
-          <Text style={styles.label}>{job.trace} · {job.job}</Text>
-          <Input label="Planned hectares" value={ha} onChange={setHa} decimal/>
-          <Input label="Return trips" value={trips} onChange={setTrips} decimal/>
-          <Text style={styles.heading}>Fuel saving</Text>
-          <Text>Expected working fuel {litres(workingBudget)} · {fmt(job.working_litres/job.hectares)} L/ha</Text>
-          <Input label="Working fuel requested (L)" value={workText} onChange={setWork} decimal/>
-          <Text>Proposed working saving {saving(workingBudget,workText)}</Text>
-          <Text>Expected travel fuel {litres(travelBudget)} · {fmt(job.trip_litres)} L/return trip</Text>
-          <Input label="Travel fuel requested (L)" value={travelText} onChange={setTravel} decimal/>
-          <Text>Proposed travel saving {saving(travelBudget,travelText)}</Text>
-          {Number.isFinite(num(workText)+num(travelText)+workingBudget+travelBudget) && <Text style={styles.heading}>Total committed {litres(num(workText)+num(travelText))} · Proposed saving {litres(workingBudget+travelBudget-num(workText)-num(travelText))} {workingBudget+travelBudget>0?"("+fmt(100*(1-(num(workText)+num(travelText))/(workingBudget+travelBudget)))+"%)":""}</Text>}
-          {!day && tractor.opening===null && <Input label="Measured opening fuel (L)" value={opening} onChange={setOpening} decimal/>}
-          <Button label="Add assignment" disabled={busy||!(num(ha)>0&&num(ha)<=job.available)||!Number.isInteger(num(trips))||num(trips)<0||num(trips)>100||!(num(workText)>=0&&num(travelText)>=0)} onPress={()=>void change("add",job.id)}/>
-        </>}
+
       </>}
     </>}
   </View>;
@@ -533,6 +564,15 @@ function Weekly({days,targets,week}:{days:TractorDay[];targets:TractorWeeklyTarg
 }
 
 const styles=StyleSheet.create({
+  pageTitle:{fontSize:30,fontWeight:"800",color:C.primaryDark},
+  section:{fontSize:23,fontWeight:"800",color:C.primaryDark},
+  banner:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:12},
+  greyHead:{backgroundColor:"#E9ECE9"},
+  programCell:{width:148,padding:10,fontWeight:"600"},
+  fuelRow:{flexDirection:"row",alignItems:"center",borderBottomWidth:1,borderColor:C.border},
+  fuelCell:{flex:1,minWidth:0,padding:4,fontWeight:"600"},
+  gain:{color:C.primary},
+  summary:{backgroundColor:C.surface,borderWidth:1,borderColor:C.border,borderRadius:8,padding:12,fontWeight:"700",fontSize:17,color:C.primaryDark},
   page:{padding:S.md,backgroundColor:C.background,gap:S.md,flexGrow:1},
   row:{flexDirection:"row",alignItems:"flex-end",flexWrap:"wrap",gap:S.sm},
   card:{backgroundColor:C.surface,borderColor:C.border,borderWidth:1,borderRadius:R.md,padding:S.md,gap:S.sm},

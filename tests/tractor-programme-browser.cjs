@@ -59,6 +59,7 @@ let browser;
     if(rpc==="tractor_change_assignment") {
       const body=req.postDataJSON();calls.push(body);
       assert.equal(body.p_work,39);assert.equal(body.p_travel,9);assert.equal(body.p_date,iso);assert.equal(body.p_opening,10);
+      view.jobs.push({...view.jobs[0],id:key+"-2",trace:"HSCP2",job:"Discing"});
       view.vehicles[0].openDay=1;view.vehicles[0].enrolled=true;
       view.days=[{id:1,vehicle_id:1,vehicle_name:"Test Tractor",work_date:iso,lines:[{
         id:key,crop:"Seed Maize",trace:"HSCP1",job:"Ripping",hectares:30,plannedHa:20,tractorClassId:1,
@@ -99,13 +100,20 @@ let browser;
   await fill("Measured opening fuel (L)","10");
   await fill("Planned hectares","20");
   await fill("Return trips","1");
-  await page.getByText("Expected working fuel 40 L · 2 L/ha").waitFor();
-  await page.getByText("Expected travel fuel 8 L · 8 L/return trip").waitFor();
+  await page.getByText("40 L",{exact:true}).first().waitFor();
+  await page.getByText("8 L",{exact:true}).first().waitFor();
   await fill("Working fuel requested (L)","39");
   await fill("Travel fuel requested (L)","9");
-  await page.getByText("Proposed working saving 1 L").waitFor();
-  await button("Add assignment").click();
+  await page.getByText("1 L",{exact:true}).waitFor();
+  await button("Confirm tractor programme").click();
   await button("Remove job").waitFor();
+  await button("Add job").click();
+  await page.getByRole("button",{name:/HSCP2.*Discing/}).click();
+  await page.waitForURL("**/tractor-task?**");
+  await page.getByText("Ripping",{exact:true}).last().waitFor();
+  await page.getByText("HSCP2 · Discing",{exact:true}).waitFor();
+  assert.equal(await button("Add job").count(),0);
+  await page.goBack();
   await button("All tractors").click();
   await page.getByText("Still to issue 38 L · Shortfall 8 L").waitFor();
   await button("Tractor Operations").click();
