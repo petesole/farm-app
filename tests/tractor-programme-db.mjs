@@ -64,7 +64,7 @@ try {
   `);
   for(const [name,uid] of Object.entries(id)) await query("insert into auth.users values($1,$2)",[uid,name+"@example.test"]);
   await query("insert into app_user_role values($1,'admin'),($2,'fuel')",[id.admin,id.fuel]);
-  for (const filename of ["20261013073000_fuel_historical_completion.sql","20261130041201_jobs_app_progress.sql","20261130160000_tractor_programme.sql"]) {
+  for (const filename of ["20261013073000_fuel_historical_completion.sql","20261130041201_jobs_app_progress.sql","20261130160000_tractor_programme.sql","20261201140000_tractor_daily_planning.sql"]) {
     await db.exec(await readFile(new URL("../supabase/migrations/"+filename,import.meta.url),"utf8"));
   }
   await query("insert into jobs_app.staff_role(user_id) values($1)",[id.shoes]);
@@ -142,6 +142,22 @@ try {
   await assert.rejects(close(7,day,actual,9,7,6,"Stale",null,report),/changed/);
   await one("select tractor_programme_cancel($1,'Rain')",[second.id]);
   assert.equal((await load(nextweek)).days.find(d=>String(d.id)===String(second.id)).cancellation_reason,"Rain");
+
+  const change=(n,action,job,current)=>one("select tractor_change_assignment($1,2,$2,$3,$4,1,1,2,1,0,$5) id",
+    [token(n),today,action,job,JSON.stringify(current)]);
+  const added=await change(30,"add",key,[]);
+  assert.equal((await change(30,"add",key,[])).id,added.id);
+  const state=async()=>(await load()).days.find(d=>d.id===added.id);
+  await assert.rejects(change(31,"add",alternate.id,[]),/changed/);
+  await change(31,"add",alternate.id,(await state()).lines);
+  assert.equal((await state()).working_requested,4);
+  await change(32,"remove",key,(await state()).lines);
+  assert.equal((await state()).lines.length,1);
+  assert.equal((await state()).travel_requested,1);
+  await change(33,"remove",alternate.id,(await state()).lines);
+  assert.ok((await state()).cancelled_at);
+  const overview=await one("select tractor_daily_planning($1) overview",[today]);
+  assert.equal(overview.overview.stock,2);
 
   await db.exec("reset role");
   const history=await query("select id,note from tractor_programme.report order by id");

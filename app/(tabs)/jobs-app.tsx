@@ -140,7 +140,7 @@ export default function JobsAppScreen(){
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
      <JsplModuleHeader title="Operations" showMain={isAdmin}/>
-     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week}})} report={report} entries={entries} fuelPanel={fuelPanel} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week,entry:"planning"}})} report={report} entries={entries} fuelPanel={fuelPanel} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
        openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
@@ -151,7 +151,7 @@ export default function JobsAppScreen(){
 
  return <ScrollView contentContainerStyle={s.page}>
   <JsplModuleHeader title={web ? "Operations" : "Jobs App"} showMain={isAdmin}/>
-  <Pressable onPress={()=>router.push("/(tabs)/tractor-operations" as never)} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
+  <Pressable onPress={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{entry:"planning"}})} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
   <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>

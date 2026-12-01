@@ -46,7 +46,7 @@ export type TractorPoolJob = {
   available: number; tractor_class_id: number; working_litres: number; trip_litres: number;
 };
 export type TractorDayLine = TractorJob & {
-  crop: string; trace: string; job: string; plannedHa: number; trips: number;
+  crop: string; trace: string; job: string; plannedHa: number; trips: number; workRequest?:number; travelRequest?:number;
 };
 export type TractorActual = {
   id: string; actualHa: number; actualTrips: number; location: string;

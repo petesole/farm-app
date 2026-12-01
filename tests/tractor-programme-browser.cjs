@@ -55,9 +55,10 @@ let browser;
     if(rpc==="jobs_app_week_data") result={jobs:[{id:key,week,crop:"Seed Maize",trace:"HSCP1",
       job:"Ripping",hectares:30,hours:12,fuelPlanned:68,traceId:1,jobId:1,targetDap:0,sequence:1}],progress:[]};
     if(rpc==="tractor_programme_week") result=view;
-    if(rpc==="tractor_programme_plan") {
+    if(rpc==="tractor_daily_planning") result={...view,stock:30};
+    if(rpc==="tractor_change_assignment") {
       const body=req.postDataJSON();calls.push(body);
-      assert.equal(body.p_working,39);assert.equal(body.p_travel,9);assert.equal(body.p_date,iso);assert.equal(body.p_opening,10);
+      assert.equal(body.p_work,39);assert.equal(body.p_travel,9);assert.equal(body.p_date,iso);assert.equal(body.p_opening,10);
       view.vehicles[0].openDay=1;view.vehicles[0].enrolled=true;
       view.days=[{id:1,vehicle_id:1,vehicle_name:"Test Tractor",work_date:iso,lines:[{
         id:key,crop:"Seed Maize",trace:"HSCP1",job:"Ripping",hectares:30,plannedHa:20,tractorClassId:1,
@@ -94,19 +95,20 @@ let browser;
   await assign.waitFor({state:"hidden"});
   await pick("Assignment","Not assigned");
   await assign.click();
-  await page.getByLabel("Tractor",{exact:true}).and(page.getByPlaceholder("Search...",{exact:true})).waitFor();
-  await pick("Tractor","Test Tractor");
+  await page.getByRole("button",{name:/Test Tractor.*0 jobs/}).click();
   await fill("Measured opening fuel (L)","10");
-  await button("Seed Maize · HSCP1 · Ripping · 30 ha available").click();
   await fill("Planned hectares","20");
   await fill("Return trips","1");
-  await page.getByText("Expected working fuel: 40 L at 2 L/ha").waitFor();
-  await page.getByText("Expected travel fuel: 8 L at 8 L/return trip").waitFor();
+  await page.getByText("Expected working fuel 40 L · 2 L/ha").waitFor();
+  await page.getByText("Expected travel fuel 8 L · 8 L/return trip").waitFor();
   await fill("Working fuel requested (L)","39");
   await fill("Travel fuel requested (L)","9");
-  await button("Add job").click();
-  await page.getByText("Proposed saving 0 L · Recommended draw 38 L").waitFor();
-  await button("Save programme").click();
+  await page.getByText("Proposed working saving 1 L").waitFor();
+  await button("Add assignment").click();
+  await button("Remove job").waitFor();
+  await button("All tractors").click();
+  await page.getByText("Still to issue 38 L · Shortfall 8 L").waitFor();
+  await button("Tractor Operations").click();
   await button("Issue fuel").click();
   await fill("Tractor hour meter","250");
   await button("Save fuel issue").click();
