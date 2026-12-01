@@ -87,7 +87,7 @@ let browser;
     await page.getByRole("button",{name:value,exact:true}).click();
   }
   await page.goto(origin+"/jobs-app");
-  await page.getByText("Tractor operations",{exact:true}).click();
+  await button("Plan tractor jobs").click();
   await button("Plan tractor jobs").click();
   await pick("Tractor","Test Tractor");
   await fill("Measured opening fuel (L)","10");

@@ -10,6 +10,7 @@ type Props = {
   currentWeek: boolean;
   tractorSaving?: number;
   changeWeek: (offset: number) => void;
+  openTractors: () => void;
   openHistory: () => void;
   updateJob: (jobId: string) => void;
   exportExcel: () => void;
@@ -73,6 +74,7 @@ export function WeeklyOperationsWeb(props: Props) {
         {!props.currentWeek && <button className="ops-controls ops-link" onClick={() => props.changeWeek(0)}>Current week</button>}
       </div>
       <div className="ops-group ops-controls">
+        <button className="ops-primary" onClick={props.openTractors}>Plan tractor jobs</button>
         <button onClick={props.openHistory}>Week history</button>
         <button onClick={() => window.print()}>Print</button>
         <button onClick={props.exportExcel}>Export to Excel</button>

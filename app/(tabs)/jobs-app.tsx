@@ -125,8 +125,7 @@ export default function JobsAppScreen(){
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
      <JsplModuleHeader title="Operations" showMain={isAdmin}/>
-     <Pressable onPress={()=>router.push("/(tabs)/tractor-operations" as never)} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
-     <WeeklyOperationsWeb report={report} entries={entries} tractorSaving={tractorSaving} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week}})} report={report} entries={entries} tractorSaving={tractorSaving} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
        openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
