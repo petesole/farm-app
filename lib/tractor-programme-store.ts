@@ -47,7 +47,7 @@ export async function refreshTractorWeek(userId:string, week:string) {
           errors.push("Wi-Fi disconnected. Saved reports will sync when it reconnects.");
           break;
         }
-        const {error} = await supabase.rpc("tractor_programme_close", report);
+        const {error} = await supabase.rpc(report.p_lines.some(l=>l.calculated)?"tractor_calculated_close":"tractor_programme_close", report);
         if (error) {
           errors.push(`Programme #${report.p_day}: ${error.message}`);
         } else {

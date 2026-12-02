@@ -72,7 +72,7 @@ let browser;
       assert.equal(body.p_litres,38);assert.equal(body.p_meter,250);
       view.days[0].issued=38;result=23;
     }
-    if(rpc==="tractor_programme_close") {
+    if(rpc==="tractor_calculated_close") {
       const body=req.postDataJSON();calls.push(body);
       assert.equal(body.p_lines[0].actualHa,12);
       view.days[0].report={id:1,lines:body.p_lines,closing:body.p_closing,travel:body.p_travel,
@@ -147,18 +147,28 @@ let browser;
   await plannedTractor.waitFor();
   await page.getByText("Still to issue 38 L · Shortfall 8 L").waitFor();
   await button("Tractor Operations").click();
+  await button("Next week ›").click();
+  await button("‹ Previous week").click();
+  await button("Date · All ▾").click();
+  const dateOption=page.getByRole("checkbox",{name:new RegExp(iso.split("-").reverse().join("/"))});
+  await dateOption.click();
+  await button("Reset filters").click();
   await button("Issue fuel").click();
   await fill("Tractor hour meter","250");
   await button("Save fuel issue").click();
   await button("End-of-day report").click();
+  await button("Complete").click();
+  await button("Redo").click();
   await fill("Actual hectares (0 if none)","12");
+  await pick("Incomplete work","Weather");
+  await fill("Actual return trips","0");
+  await pick("Missed trip","Tractor stayed in the field");
   await fill("Actual return trips","1");
   await fill("Actual hours","6");
-  await fill("Closing tank fuel (L)","20");
-  await fill("Estimated travel fuel (L)","7");
+  await fill("Travel fuel estimate","7");
+  await page.getByText(/Calculated fuel left 17 L/).waitFor();
   await button("Save end-of-day report").click();
-  await page.getByText("Productivity against plan 60%",{exact:true}).waitFor();
-  await page.getByText("6 actual hours · Estimated fuel saving 4 L").waitFor();
+  await button("Correct report / classify").waitFor();
   await button("Weekly efficiency").click();
   await page.getByText("30 ha planned · 12 ha completed · 18 ha outstanding · 40% completed").waitFor();
   await pick("Trace","HSCP1");

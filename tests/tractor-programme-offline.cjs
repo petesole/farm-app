@@ -37,7 +37,7 @@ const store=load("tractor-programme-store.ts",{
     auth:{getSession:async()=>({data:{session:{user:{id:"Shoes"}}}})},
     rpc:async(name,payload)=>{
       if(name==="tractor_programme_week") return {data:fixture};
-      assert.equal(name,"tractor_programme_close");
+      assert.equal(name,payload.p_day===2?"tractor_calculated_close":"tractor_programme_close");
       writes.push(payload);
       return rejection ? {error:{message:rejection}} : {data:1};
     },
@@ -47,7 +47,7 @@ const store=load("tractor-programme-store.ts",{
 (async()=>{
   const user=await store.tractorUserId();
   const first={p_request:"first",p_day:1,p_lines:[],p_closing:12};
-  const second={p_request:"second",p_day:2,p_lines:[],p_closing:18};
+  const second={p_request:"second",p_day:2,p_lines:[{calculated:true}],p_closing:18};
   await store.queueTractorClose(user,first);
   await store.queueTractorClose(user,second);
   assert.deepEqual(await store.pendingTractorCloses(user),[first,second]);

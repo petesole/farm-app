@@ -27,6 +27,7 @@ try {
       'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
     create table auth.users(id uuid primary key,email text);
     create table app_user_role(user_id uuid,role_name text);
+    create table tractor_class(tractor_class_id int,class_name text);
     create table vehicle(vehicle_id bigint primary key, vehicle_name text, vehicle_type_id int,
       tractor_class_id int, has_meter boolean, vehicle_discontinued boolean, is_other boolean,fuel_type text);
     create table fuel_issue(fuel_issue_id bigint generated always as identity primary key,
@@ -64,7 +65,7 @@ try {
   `);
   for(const [name,uid] of Object.entries(id)) await query("insert into auth.users values($1,$2)",[uid,name+"@example.test"]);
   await query("insert into app_user_role values($1,'admin'),($2,'fuel')",[id.admin,id.fuel]);
-  for (const filename of ["20261013073000_fuel_historical_completion.sql","20261130041201_jobs_app_progress.sql","20261130160000_tractor_programme.sql","20261201140000_tractor_daily_planning.sql"]) {
+  for (const filename of ["20261013073000_fuel_historical_completion.sql","20261130041201_jobs_app_progress.sql","20261130160000_tractor_programme.sql","20261201140000_tractor_daily_planning.sql","20261202060000_tractor_calculated_close.sql"]) {
     await db.exec(await readFile(new URL("../supabase/migrations/"+filename,import.meta.url),"utf8"));
   }
   await query("insert into jobs_app.staff_role(user_id) values($1)",[id.shoes]);
@@ -171,5 +172,29 @@ try {
   await assert.rejects(query("insert into fuel_issue(vehicle_id,fuel_issue_date,fuel_issued) values(1,$1,1)",[today]),/through the tractor programme/);
   await query("insert into fuel_issue(vehicle_id,fuel_issue_date,fuel_issued) values(3,$1,1),(5,$1,1),(6,$1,1)",[today]);
   assert.equal(Number((await one("select sum(fuel_issued) litres from fuel_issue")).litres),41);
+  await role("admin");
+  const calculated=(n,lines,closing,travel)=>one("select tractor_calculated_close($1,$2,$3,$4,$5,6,'Correction',null,$6) id",[token(n),day,JSON.stringify(lines),closing,travel,correction.id]);
+  const line={...actual[0],workingUsed:18,travelUsed:7,workReason:"Weather",calculated:true};
+  await assert.rejects(calculated(61,[{...line,workReason:""}],13,7),/incomplete work reason/);
+  await assert.rejects(calculated(61,[{...line,actualHa:31}],13,7),/exceeds/);
+  await assert.rejects(calculated(61,[line],14,7),/balance changed/);
+  const saved=await calculated(61,[line],13,7);
+  assert.equal((await calculated(61,[line],13,7)).id,saved.id);
+  const checked=(await load()).days.find(d=>d.id===day).report;
+  assert.equal(checked.closing,13);
+  assert.equal(checked.lines[0].workReason,"Weather");
+  assert.equal(checked.lines[0].location,"HSCP1");
+  // The revised actuals earn the added job's allowance, while a second trip on
+  // the original assignment consumes fuel without earning another travel allowance.
+  const withExtraTrip={...line,actualTrips:2,travelUsed:10};
+  const addedActual={...alternate,actualHa:2,actualTrips:1,workingUsed:3,travelUsed:4};
+  const totals=await one("select tractor_calculated_close($1,$2,$3,3,14,6,'Travel and added work',null,$4) id",
+    [token(62),day,JSON.stringify([withExtraTrip,addedActual]),saved.id]);
+  const finalReport=(await load()).days.find(d=>d.id===day).report;
+  assert.equal(finalReport.id,totals.id);
+  assert.equal(finalReport.lines[0].earnedTravel,8);
+  assert.equal(finalReport.lines[1].earnedWork,4);
+  assert.equal(finalReport.lines[1].earnedTravel,5);
+  assert.equal(finalReport.lines[1].travelUsed,4);
   console.log("Tractor database workflow passed with authenticated roles, stock, carry-forward, corrections and legacy records.");
 } finally {await db.close();}

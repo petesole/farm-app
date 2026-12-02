@@ -39,18 +39,18 @@ export function achievedWork(lines:{job:TractorJob;actualHa:number}[]){
 
 export type TractorVehicle = {
   vehicle_id: number; vehicle_name: string; tractor_class_id: number;
-  has_meter: boolean; opening: number | null; openDay: number | null; enrolled: boolean;
+  class_name?:string; has_meter: boolean; opening: number | null; openDay: number | null; enrolled: boolean;
 };
 export type TractorPoolJob = {
   id: string; crop: string; trace: string; job: string; hours: number; hectares: number;
-  available: number; tractor_class_id: number; working_litres: number; trip_litres: number;
+  route_litres?:number; available: number; tractor_class_id: number; working_litres: number; trip_litres: number;
 };
 export type TractorDayLine = TractorJob & {
   crop: string; trace: string; job: string; plannedHa: number; trips: number; workRequest?:number; travelRequest?:number;
 };
 export type TractorActual = {
   id: string; actualHa: number; actualTrips: number; location: string;
-  workingUsed?:number; travelUsed?:number; additionalJob?:TractorDayLine|null;
+  workingUsed?:number; travelUsed?:number; calculated?:boolean; earnedTravel?:number; workReason?:string; tripReason?:string; additionalJob?:TractorDayLine|null;
 };
 export type TractorReport = {
   id: number; lines: TractorActual[]; closing: number; travel: number; actual_hours: number;
@@ -66,6 +66,7 @@ export type TractorWeeklyTarget = {
   workingLitres:number; travelLitres:number; trips:number; legacyDone:number;
 };
 export type TractorWeek = {
+  overdue?:{work_date:string;reports:number}[];
   targets: TractorWeeklyTarget[];
   canWork: boolean; canIssue: boolean; canManage: boolean;
   vehicles: TractorVehicle[]; jobs: TractorPoolJob[]; days: TractorDay[];
@@ -87,7 +88,7 @@ export function tractorReportRows(day: TractorDay) {
   const achieved = allLines.map(line => {
     const actual = report?.lines.find(entry => entry.id === line.id);
     const work = achievedWork([{job:line, actualHa:actual?.actualHa ?? 0}]);
-    return {line, actual, work, earnedTravel:line.tripLitres * Math.min(line.trips,actual?.actualTrips ?? 0)};
+    return {line, actual, work, earnedTravel:actual?.calculated && actual.additionalJob ? line.tripLitres*actual.actualTrips : line.tripLitres * Math.min(line.trips,actual?.actualTrips ?? 0)};
   });
   const earnedWorkTotal = achieved.reduce((sum, row) => sum + row.work.workingBudget, 0);
   const earnedTravelTotal = achieved.reduce((sum, row) => sum + row.earnedTravel, 0);
@@ -128,7 +129,9 @@ export function weeklyTractorRows(targets:TractorWeeklyTarget[], days:TractorDay
     const doneHa=sum("doneHa")+target.legacyDone;
     const reconciledFraction=Math.min(1,sum("doneHa")/target.hectares);
     const earnedWork=target.workingLitres*reconciledFraction;
-    const earnedTravel=target.travelLitres*reconciledFraction;
+    const calculatedDays=days.filter(d=>!d.cancelled_at).flatMap(d=>d.report?.lines??[]).filter(l=>l.id===target.id && l.calculated);
+    const historicalHa=sum("doneHa")-calculatedDays.reduce((n,l)=>n+l.actualHa,0);
+    const earnedTravel=target.travelLitres*Math.min(1,historicalHa/target.hectares)+calculatedDays.reduce((n,l)=>n+(l.earnedTravel??0),0);
     const workingUsed=reported.length ? sum("workingUsed") : null;
     const travelUsed=reported.length ? sum("travelUsed") : null;
     const distinct=(key:"tractor"|"classification"|"location"|"note")=>

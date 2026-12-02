@@ -4,10 +4,10 @@ import {router, useFocusEffect, useLocalSearchParams} from "expo-router";
 import {JsplModuleHeader} from "@/components/jspl/JsplModuleHeader";
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
 import {jsplColors as C, jsplRadii as R, jsplSpacing as S} from "@/constants/jspl-design";
-import {displayJsplDate, parseJsplDateInput} from "@/utils/jspl-input";
+import {displayJsplDate} from "@/utils/jspl-input";
 import {labourExportXLSX} from "@/lib/labour-xlsx-export";
 import {
-  managementClassifications, reconcileTractorFuel, remainingTractorDraw,
+  managementClassifications, remainingTractorDraw,
   tractorReportRows, weeklyTractorRows, tractorRequestId, tractorToday, tractorWeekStart,
   type TractorActual, type TractorClose, type TractorDay, type TractorDayLine, type TractorPoolJob, type TractorWeek, type TractorWeeklyTarget,
 } from "@/lib/tractor-programme";
@@ -46,7 +46,11 @@ export default function TractorOperations() {
     if (!initial || !/^\d{4}-\d{2}-\d{2}$/.test(initial) || !Number.isFinite(Date.parse(initial))) return tractorWeekStart(today);
     return tractorWeekStart(initial);
   });
-  const [weekInput,setWeekInput] = useState(()=>displayJsplDate(week));
+  const [dateFilter,setDateFilter]=useState<string[]>([]);
+  const [overdueOnly,setOverdueOnly]=useState(false);
+  const [reportPool,setReportPool]=useState<TractorPoolJob[]|null>(null);
+  const [planDate,setPlanDate]=useState(today);
+  const [planVehicle,setPlanVehicle]=useState<number|null>(null);
   const [data,setData] = useState<TractorWeek|null>(null);
   const [pending,setPending] = useState<number[]>([]);
   const [online,setOnline] = useState(false);
@@ -95,6 +99,7 @@ export default function TractorOperations() {
   },[load]);
 
   function open(next:typeof screen,day:TractorDay|null=null) {
+    setReportPool(null);
     request.current = tractorRequestId();
     transaction.current = null;
     setError(""); setNotice(""); setQueuedDay(null); setSelected(day); setScreen(next);
@@ -110,7 +115,7 @@ export default function TractorOperations() {
     try {
       const connected = await tractorOnline();
       if (!connected) {
-        if (rpc !== "tractor_programme_close") throw new Error("Connect to Wi-Fi to save this transaction.");
+        if (rpc !== "tractor_calculated_close") throw new Error("Connect to Wi-Fi to save this transaction.");
         const user = await tractorUserId();
         await queueTractorClose(user, {...payload,p_request:request.current} as TractorClose);
         setQueuedDay(Number(payload.p_day));
@@ -125,7 +130,7 @@ export default function TractorOperations() {
         if (status>=400 && status<500 && status!==408) transaction.current=null;
         throw new Error(failure.message);
       }
-      if (rpc === "tractor_programme_close") {
+      if (rpc === "tractor_calculated_close") {
         await discardTractorClose(await tractorUserId(),Number(payload.p_day));
       }
       transaction.current=null; setScreen("list"); setNotice("Saved.");
@@ -138,11 +143,8 @@ export default function TractorOperations() {
   const days = (data?.days??[]).filter(day=>params.entry!=="assigned" || (!day.cancelled_at && !day.report && day.lines.some(line=>line.id===params.jobId))).filter(day => !fuelEntry || (
     (!params.vehicle || day.vehicle_id===Number(params.vehicle)) && day.work_date===today && !day.cancelled_at && !day.report
   ));
-  function chooseWeek() {
-    const date = parseJsplDateInput(weekInput);
-    if (!date) {setError("Enter a valid date.");return;}
-    const next = tractorWeekStart(date);
-    setWeek(next); setWeekInput(displayJsplDate(next)); setError("");setNotice("");
+  function jumpWeek(offset:number){
+    setOverdueOnly(false);setWeek(shiftPlanningDate(week,offset));setDateFilter([]);setData(null);
   }
   const title = {list:"Tractor Operations", plan:"Tractor Job Planning", issue:"Tractor Fuel Issue",
     report:"End-of-Day Report", cancel:"Cancel Programme", weekly:"Weekly Tractor Efficiency"}[screen];
@@ -157,9 +159,8 @@ export default function TractorOperations() {
     {data && screen==="list" && <>
       <View style={styles.row}>
         {!fuelEntry && <>
-          <Input label="Week of" value={weekInput} onChange={setWeekInput}/>
-          <Button label="Show week" onPress={chooseWeek}/>
-          {data.canWork && <Button label="Plan tractor jobs" disabled={!online} onPress={()=>open("plan")}/>}
+          <Button label="‹ Previous week" onPress={()=>jumpWeek(-7)}/><Text style={styles.heading}>Week Of · {displayJsplDate(week)} – {displayJsplDate(shiftPlanningDate(week,6))}</Text><Button label="Next week ›" onPress={()=>jumpWeek(7)}/>
+          {data.canWork && <Button label="Plan tractor jobs" disabled={!online} onPress={()=>{setPlanDate(today);setPlanVehicle(null);open("plan");}}/>}
           <Button label="Weekly efficiency" onPress={()=>open("weekly")}/>
         </>}
         <Button label="Refresh" onPress={()=>void load()}/>
@@ -167,7 +168,18 @@ export default function TractorOperations() {
       {!online && <Text>Showing downloaded programmes. Reports can be saved on this phone for Wi-Fi sync.</Text>}
       {pending.length>0 && <Text>{pending.length} report(s) waiting to sync.</Text>}
       {days.length===0 && <Text>{fuelEntry ? "No open tractor programme for today." : "No tractor programmes for this week."}</Text>}
-      {days.map(day=><View style={styles.card} key={day.id}>
+      {!fuelEntry && <OperationsTable restricted={params.entry==="assigned"} overdueOnly={overdueOnly} jump={d=>{setOverdueOnly(true);setWeek(tractorWeekStart(d));setDateFilter([d]);}} key={week} {...{data,days,week,today,dateFilter,setDateFilter}} plan={(date,vehicle)=>{setPlanDate(date);setPlanVehicle(vehicle);open("plan");}} actions={day=><View style={styles.row}>
+          {data.canIssue && online && day.work_date===today && !day.report && remainingTractorDraw(day)>0 &&
+            <Button label="Issue fuel" onPress={()=>open("issue",day)}/>}
+          {!fuelEntry && data.canWork && day.work_date<=today && (!day.report || data.canManage) &&
+            <Button label={pending.includes(day.id) ? "Review queued report" : day.report ? "Correct report / classify" : "End-of-day report"}
+              onPress={async()=>{const report = (await pendingTractorCloses(await tractorUserId())).find(row=>row.p_day===day.id);
+                open("report",day); if(report)setQueuedDay(day.id);}}/>}
+          {!fuelEntry && data.canWork && online && !day.report && !day.issued && !pending.includes(day.id) &&
+            <Button label="Cancel programme" onPress={()=>open("cancel",day)}/>}
+
+</View>}/>}
+      {fuelEntry && days.map(day=><View style={styles.card} key={day.id}>
         <Text style={styles.heading}>{day.vehicle_name} · {displayJsplDate(day.work_date)} · #{day.id}</Text>
         {day.lines.map(line=><Text key={line.id}>{line.crop} · {line.trace} · {line.job} · {fmt(line.plannedHa)} ha · {fmt(line.hours*line.plannedHa/line.hectares)} productive h · {litres(line.workingLitres*line.plannedHa/line.hectares)} working · {litres(line.tripLitres*line.trips)} travel</Text>)}
         <Text>Opening {litres(day.opening)} · Issued {litres(day.issued)} · {day.report
@@ -178,24 +190,59 @@ export default function TractorOperations() {
         {day.cancelled_at ? <Text>Cancelled · {day.cancellation_reason}</Text> : <View style={styles.row}>
           {data.canIssue && online && day.work_date===today && !day.report && remainingTractorDraw(day)>0 &&
             <Button label="Issue fuel" onPress={()=>open("issue",day)}/>}
-          {!fuelEntry && data.canWork && day.work_date<=today && (!day.report || data.canManage) &&
-            <Button label={pending.includes(day.id) ? "Review queued report" : day.report ? "Correct report / classify" : "End-of-day report"}
-              onPress={async()=>{const report = (await pendingTractorCloses(await tractorUserId())).find(row=>row.p_day===day.id);
-                open("report",day); if(report)setQueuedDay(day.id);}}/>}
-          {!fuelEntry && data.canWork && online && !day.report && !day.issued && !pending.includes(day.id) &&
-            <Button label="Cancel programme" onPress={()=>open("cancel",day)}/>}
         </View>}
       </View>)}
     </>}
-    {data && screen==="plan" && <DailyPlanning initialJob={params.entry==="assign"?params.jobId:undefined} today={today}/>}
+    {data && screen==="plan" && <DailyPlanning startDate={planDate} startVehicle={planVehicle} onReport={(d,jobs)=>{open("report",d);setReportPool(jobs);if(pending.includes(d.id))setQueuedDay(d.id);}} initialJob={params.entry==="assign"?params.jobId:undefined} today={today}/>}
     {selected && screen==="issue" && <IssueForm day={selected}
       meter={Boolean(data?.vehicles.find(v=>v.vehicle_id===selected.vehicle_id)?.has_meter)} busy={busy} save={save}/>}
     {selected && screen==="report" && <ReportForm day={selected} manage={Boolean(data?.canManage)}
-      queued={queuedDay===selected.id} pool={data?.jobs.filter(job=>job.tractor_class_id===selected.lines[0]?.tractorClassId)??[]}
+      queued={queuedDay===selected.id} pool={reportPool??data?.jobs.filter(job=>job.tractor_class_id===selected.lines[0]?.tractorClassId)??[]}
       busy={busy} save={save} error={setError}/>}
     {selected && screen==="cancel" && <CancelForm day={selected} busy={busy} save={save}/>}
     {data && screen==="weekly" && <Weekly days={data.days} targets={data.targets} week={week}/>}
   </ScrollView>;
+}
+
+function Overdue({dates,select}:{dates:{work_date:string;reports:number}[];select:(date:string)=>void}){
+  return <View style={[styles.card,{alignSelf:"flex-end"}]}><Text style={styles.heading}>Reports not complete</Text>
+    {dates.length===0?<Text>No overdue reports</Text>:dates.map(d=><Pressable accessibilityRole="button" key={d.work_date} onPress={()=>select(d.work_date)} style={styles.tableRow}><Text style={styles.programCell}>{displayJsplDate(d.work_date)}</Text><Text style={styles.programCell}>{d.reports} outstanding</Text></Pressable>)}
+  </View>;
+}
+function OperationsTable({data,days,week,today,dateFilter,setDateFilter,actions,plan,jump,restricted,overdueOnly}:{overdueOnly:boolean;data:TractorWeek;days:TractorDay[];week:string;today:string;dateFilter:string[];setDateFilter:(dates:string[])=>void;actions:(day:TractorDay)=>React.ReactNode;plan:(date:string,id:number)=>void;jump:(date:string)=>void;restricted:boolean}){
+  const dates=Array.from({length:7},(_,i)=>shiftPlanningDate(week,i));
+  const columns=["Date","Tractor","Tractor class","Crop","Field","Job","Status"];
+  const [chosen,setChosen]=useState<Record<string,string[]>>(overdueOnly?{Status:["Report overdue"]}:{});
+  const [menu,setMenu]=useState("");
+  const [expanded,setExpanded]=useState<number|null>(null);
+  const selected=(col:string)=>col==="Date"?dateFilter:chosen[col]??[];
+  const rows:{values:string[];ha:number;done:number;hours:number;day?:TractorDay;vehicle:number}[]=[];
+  for(const date of dates){
+    const records=days.filter(d=>d.work_date===date);
+    for(const d of records){
+      const vehicle=data.vehicles.find(v=>v.vehicle_id===d.vehicle_id);
+      for(const l of [...d.lines,...d.report?.lines.flatMap(a=>a.additionalJob?[a.additionalJob]:[])??[]]){
+        rows.push({values:[date,d.vehicle_name,vehicle?.class_name??String(l.tractorClassId),l.crop,l.trace,l.job,d.cancelled_at?"Cancelled":d.report?"Reported":date<today?"Report overdue":"Allocated"],ha:l.plannedHa,done:d.report?.lines.find(a=>a.id===l.id)?.actualHa??0,hours:l.hours*l.plannedHa/l.hectares,day:d,vehicle:d.vehicle_id});
+      }
+    }
+    if(!restricted)for(const v of data.vehicles.filter(v=>!records.some(d=>d.vehicle_id===v.vehicle_id&&!d.cancelled_at)))rows.push({values:[date,v.vehicle_name,v.class_name??String(v.tractor_class_id),"","","","No allocation"],ha:0,done:0,hours:0,vehicle:v.vehicle_id});
+  }
+  const matching=(r:typeof rows[number],skip=-1)=>columns.every((c,i)=>i===skip||!selected(c).length||selected(c).includes(r.values[i]));
+  const visible=rows.filter(r=>matching(r));
+  const cell=(v:string,i:number)=><Text key={i} style={styles.programCell}>{v}</Text>;
+  return <View style={styles.card}><Overdue dates={data.overdue??[]} select={date=>{setChosen({Status:["Report overdue"]});jump(date);}}/>
+    <View style={styles.row}>{columns.map((col,i)=><View key={col} style={styles.field}><Button label={col+" · "+(selected(col).length||"All")+" ▾"} onPress={()=>setMenu(menu===col?"":col)}/>
+      {menu===col && <ScrollView nestedScrollEnabled style={{maxHeight:200}}>{[...new Set([...selected(col),...rows.filter(r=>matching(r,i)).map(r=>r.values[i]).filter(Boolean)])].sort().map(v=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:selected(col).includes(v)}} key={v} onPress={()=>{const next=selected(col).includes(v)?selected(col).filter(x=>x!==v):[...selected(col),v];if(col==="Date")setDateFilter(next);else setChosen({...chosen,[col]:next});}}><Text style={{padding:6}}>{selected(col).includes(v)?"☑":"☐"} {i===0?displayJsplDate(v):v}</Text></Pressable>)}</ScrollView>}</View>)}
+      <Button label="Reset filters" onPress={()=>{setChosen({});setDateFilter([]);setMenu("");}}/></View>
+    <ScrollView horizontal><View><View style={[styles.tableRow,styles.greyHead]}>{[...columns,"Planned ha","Actual ha","Productive hours","Action"].map(cell)}</View>
+      {visible.map((r,i)=><View key={i} style={[styles.tableRow,{backgroundColor:r.values[6]==="Report overdue"?C.dangerTint:["Allocated","Reported"].includes(r.values[6])?C.successTint:C.surface}]}>
+        {[displayJsplDate(r.values[0]),...r.values.slice(1),fmt(r.ha),r.day?.report?fmt(r.done):"—",fmt(r.hours)].map(cell)}
+        {r.day?(r.day.cancelled_at?null:<View style={styles.row}>{r.day.report && <Button label="View report" onPress={()=>setExpanded(expanded===r.day?.id?null:r.day!.id)}/>} {actions(r.day)}</View>):data.canWork&&r.values[0]>=today?<Button label="Plan jobs" onPress={()=>plan(r.values[0],r.vehicle)}/>:null}
+      </View>)}
+      <View style={styles.tableRow}>{["Total","","","","","","",fmt(visible.reduce((n,r)=>n+r.ha,0)),fmt(visible.reduce((n,r)=>n+r.done,0)),fmt(visible.reduce((n,r)=>n+r.hours,0))].map(cell)}</View>
+    </View></ScrollView>
+    {days.filter(d=>d.id===expanded && d.report && visible.some(r=>r.day?.id===d.id)).map(d=><View style={styles.card} key={d.id}><Text style={styles.heading}>{d.vehicle_name} · {displayJsplDate(d.work_date)}</Text><Text>Fuel issued {litres(d.issued)} · Closing balance {litres(d.report!.closing)}</Text><DailyEfficiency rows={tractorReportRows(d)}/>{d.report!.lines.filter(l=>l.workReason||l.tripReason).map(l=><Text key={l.id}>{l.location} · {[l.workReason,l.tripReason].filter(Boolean).join(" · ")}</Text>)}</View>)}
+  </View>;
 }
 
 type Save = (rpc:string,payload:Record<string,unknown>)=>Promise<void>;
@@ -236,11 +283,11 @@ function shiftPlanningDate(date:string,days:number){
   return value.toISOString().slice(0,10);
 }
 
-export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:string;task?:{date:string;vehicle:number;id:string;area:string}}) {
-  const [date,setDate]=useState(task?.date??today);
+export function DailyPlanning({initialJob,today,task,startDate,startVehicle,onReport}:{startDate?:string;startVehicle?:number|null;onReport?:(day:TractorDay,pool:TractorPoolJob[])=>void;initialJob?:string;today:string;task?:{date:string;vehicle:number;id:string;area:string}}) {
+  const [date,setDate]=useState(task?.date??startDate??today);
   const yesterday=shiftPlanningDate(today,-1);
   const [data,setData]=useState<(TractorWeek & {stock:number})|null>(null);
-  const [vehicle,setVehicle]=useState<number|null>(task?.vehicle??null);
+  const [vehicle,setVehicle]=useState<number|null>(task?.vehicle??startVehicle??null);
   const activeJob=task?.id;
   const [adding,setAdding]=useState(false);
   const [removing,setRemoving]=useState("");
@@ -281,7 +328,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
   })}{fields.some(k=>selection[k].length>0) && <Button label="Clear filters" onPress={()=>{setSelection(emptySelection());setOpenFilter(null);}}/>}</View>;
   function moveDate(days:number){
     const next=shiftPlanningDate(date,days);
-    if(busy || next<yesterday)return;
+    if(busy || (next<yesterday && days<0))return;
     version.current++;
     setData(null);
     setNotice("");
@@ -362,6 +409,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
     {!data && !notice && <ActivityIndicator accessibilityLabel="Loading assignments"/>}
     <Button label="Refresh assignments" disabled={busy} onPress={()=>void refresh().then(()=>{intent.current=null;setNotice("");}).catch(e=>setNotice(message(e)))}/>
     {data && !tractor && <>
+      <Overdue dates={data.overdue??[]} select={d=>{if(d!==date){version.current++;setData(null);setDate(d);}setSelection(emptySelection());}}/>
       <Text style={[styles.heading,required>data.stock && styles.error]}>Farm tank available {litres(data.stock)}</Text>
       <Text>Still to issue {litres(required)} · {required>data.stock?"Shortfall "+litres(required-data.stock):"Remaining after issues "+litres(data.stock-required)}</Text>
       {filters}
@@ -369,12 +417,13 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
         const d=days.find(item=>item.vehicle_id===v.vehicle_id);
         const lines=d?.lines??[];
         if(fields.some(k=>selection[k].length) && !lines.some(l=>matches(l)) && !data.jobs.some(j=>j.available>0 && j.tractor_class_id===v.tractor_class_id && matches(j)))return null;
-        return <Pressable accessibilityRole="button" key={v.vehicle_id} style={styles.card} onPress={()=>{
+        return <Pressable accessibilityRole="button" key={v.vehicle_id} style={[styles.card,d&&{backgroundColor:date<today&&!d.report?C.dangerTint:C.successTint}]} onPress={()=>{
           setVehicle(v.vehicle_id);setOpening("");reset();setNotice("");
           const initial=data.jobs.find(j=>j.id===initialJob && j.tractor_class_id===v.tractor_class_id && j.available>0 && !lines.some(l=>l.id===j.id));
           if(initial)choose(initial.id,initial.available,v.vehicle_id);
         }}>
           <Text style={styles.heading}>{v.vehicle_name}</Text>
+          {d&&<Text>{d.report?"Reported":date<today?"Report overdue":"Allocated"}</Text>}
           <Text>{lines.length} jobs · {fmt(lines.reduce((n,l)=>n+l.plannedHa,0))} ha · {fmt(lines.reduce((n,l)=>n+l.hours*l.plannedHa/l.hectares,0))} productive h · {litres((d?.working_requested??0)+(d?.travel_requested??0))} assigned</Text>
         </Pressable>;
       })}
@@ -382,6 +431,7 @@ export function DailyPlanning({initialJob,today,task}:{initialJob?:string;today:
     {data && tractor && <>
       <Button label="All tractors" disabled={busy} onPress={backToTractors}/>
       <Text style={styles.heading}>{tractor.vehicle_name}</Text>
+      {day && !day.report && date<=today && data.canWork && onReport && <Button label="End-of-day report" onPress={()=>onReport(day,(data.jobs??[]).filter(j=>j.tractor_class_id===tractor.tractor_class_id))}/>}
       <AllocatedJobs day={day} busy={busy} remove={day && !day.report && date>=today ? l=>{
         if(l.workRequest==null && day.lines.length>1){reset();setRemoving(l.id);}else void change("remove",l.id);
       }:undefined}/>
@@ -429,91 +479,81 @@ function CancelForm({day,busy,save}:{day:TractorDay;busy:boolean;save:Save}) {
   </View>;
 }
 
-function ReportForm({day,manage,queued,pool,busy,save,error}:{
-  day:TractorDay;manage:boolean;queued:boolean;pool:TractorPoolJob[];busy:boolean;save:Save;error:(text:string)=>void
-}) {
+const workReasons=["Breakdown","Weather","Field not ready","Late start","Change of operation","Poor organisation","Operator performance"];
+const tripReasons=[...workReasons,"Tractor stayed in the field","Trip combined with another job"];
+const rounded=(n:number)=>Math.round((n+Number.EPSILON)*1000)/1000;
+function reportEntry(line:TractorDayLine,actual?:TractorActual){
+  return {line,area:String(actual?.actualHa??""),trips:String(actual?.actualTrips??""),complete:!!actual && actual.actualHa===line.plannedHa,
+    work:String(actual?.workingUsed??""),travel:String(actual?.travelUsed??""),workReason:actual?.workReason??"",tripReason:actual?.tripReason??""};
+}
+function ReportForm({day,manage,queued,pool,busy,save,error}:{day:TractorDay;manage:boolean;queued:boolean;pool:TractorPoolJob[];busy:boolean;save:Save;error:(s:string)=>void}){
+  const initial=(actuals:TractorActual[])=>[...day.lines,...actuals.flatMap(a=>a.additionalJob?[a.additionalJob]:[])].map(l=>reportEntry(l,actuals.find(a=>a.id===l.id)));
+  const [rows,setRows]=useState(()=>initial(day.report?.lines??[]));
+  const [loaded,setLoaded]=useState(!queued);
   const [extra,setExtra]=useState("");
-  const [additional,setAdditional]=useState<TractorDayLine[]>(()=>day.report?.lines.flatMap(line=>line.additionalJob ? [line.additionalJob] : [])??[]);
-  const allLines=[...day.lines,...additional];
-  const [lines,setLines]=useState(()=>allLines.map(line=>{
-    const actual=day.report?.lines.find(row=>row.id===line.id);
-    return {id:line.id,actualHa:String(actual?.actualHa??""),actualTrips:String(actual?.actualTrips??0),location:actual?.location??""};
-  }));
-  const [closing,setClosing]=useState(String(day.report?.closing??""));
-  const [travel,setTravel]=useState(String(day.report?.travel??"0"));
   const [hours,setHours]=useState(String(day.report?.actual_hours??""));
   const [note,setNote]=useState("");
   const [classification,setClassification]=useState(day.report?.classification??"");
-  const [loaded,setLoaded]=useState(!queued);
   useEffect(()=>{
-    if (!queued) return;
-    void tractorUserId().then(pendingTractorCloses).then(reports=>{
-      const report=reports.find(row=>row.p_day===day.id);
-      if (report) {
-        setAdditional(report.p_lines.flatMap(line=>line.additionalJob ? [line.additionalJob] : []));
-        setLines(report.p_lines.map(line=>({id:line.id,location:line.location,actualHa:String(line.actualHa),actualTrips:String(line.actualTrips)})));
-        setClosing(String(report.p_closing));setTravel(String(report.p_travel));setHours(String(report.p_hours));
-        setNote(report.p_note);setClassification(report.p_classification??"");
-      }
+    if(!queued)return;
+    void tractorUserId().then(pendingTractorCloses).then(list=>{
+      const r=list.find(r=>r.p_day===day.id);
+      if(r){setRows(initial(r.p_lines));setHours(String(r.p_hours));setNote(r.p_note);setClassification(r.p_classification??"");}
       setLoaded(true);
-    }).catch(problem=>error(message(problem)));
-  },[day.id,error,queued]);
-  const actuals:TractorActual[]=lines.map(line=>({...line,actualHa:num(line.actualHa),actualTrips:num(line.actualTrips),
-    additionalJob:additional.find(job=>job.id===line.id)}));
-  const valid=actuals.every((line,index)=>line.actualHa>=0 && line.actualHa<=allLines[index]?.hectares
-    && Number.isInteger(line.actualTrips) && line.actualTrips>=0 && line.actualTrips<=100)
-    && num(hours)>=0 && num(hours)<=24;
-  let fuel:ReturnType<typeof reconcileTractorFuel>|null=null;
-  try {fuel=reconcileTractorFuel(day.opening,day.issued,num(closing),num(travel));} catch {}
-  function update(index:number,key:"actualHa"|"actualTrips"|"location",value:string) {
-    setLines(current=>current.map((line,i)=>i===index?{...line,[key]:value}:line));
-  }
-  const savings=valid && fuel ? tractorReportRows({...day,report:{id:0,lines:actuals,closing:num(closing),
-    travel:num(travel),actual_hours:num(hours),note,classification}}) : [];
-
-  return <View style={styles.card}>
-    <Text style={styles.heading}>{day.vehicle_name} · {displayJsplDate(day.work_date)} · #{day.id}</Text>
-    <Text>Opening {litres(day.opening)} · Issued {litres(day.issued)}</Text>
-    {allLines.map((line,i)=><View key={line.id} style={styles.line}>
-      <Text style={styles.label}>{line.crop} · {line.trace} · {line.job} · {line.plannedHa ? fmt(line.plannedHa)+" ha planned" : "Additional work"}</Text>
-      <View style={styles.row}>
-        <Input label="Actual hectares (0 if none)" value={lines[i].actualHa} onChange={value=>update(i,"actualHa",value)} decimal/>
-        <Input label="Actual return trips" value={lines[i].actualTrips} onChange={value=>update(i,"actualTrips",value)} decimal/>
-        <Input label="Actual location / route" value={lines[i].location} onChange={value=>update(i,"location",value)}/>
-        {!line.plannedHa && <Button label="Remove additional job" onPress={()=>{
-          setAdditional(current=>current.filter(job=>job.id!==line.id));
-          setLines(current=>current.filter(job=>job.id!==line.id));
-        }}/>}
-      </View>
+    }).catch(e=>error(message(e)));
+  },[queued,day.id]);
+  function edit(id:string,patch:Partial<ReturnType<typeof reportEntry>>){setRows(old=>old.map(r=>r.line.id===id?{...r,...patch}:r));}
+  const details=rows.map(r=>{
+    const l=r.line,added=!day.lines.some(x=>x.id===l.id),ha=num(r.area),trips=num(r.trips);
+    const area=Number.isFinite(ha)?ha:0,count=Number.isFinite(trips)?trips:0;
+    const workBudget=rounded(area*l.workingLitres/l.hectares);
+    const tripBudget=rounded((added?count:Math.min(count,l.trips))*l.tripLitres);
+    const unit=l.trips?(l.travelRequest??(day.lines.length===1?day.travel_requested:l.trips*l.tripLitres))/l.trips:l.tripLitres;
+    const routeRate=l.tripLitres||pool.find(j=>j.id===l.id)?.route_litres||0;
+    const predicted=rounded(count*routeRate);
+    const proposedTravel=rounded(Math.min(count,l.trips)*unit+Math.max(0,count-l.trips)*routeRate);
+    const editableWork=added || (l.workRequest==null && day.lines.length!==1);
+    const workingUsed=editableWork?(r.work===""?workBudget:num(r.work)):rounded(area*(l.workRequest??day.working_requested)/l.plannedHa);
+    const travelUsed=count===0?0:r.travel===""?proposedTravel:num(r.travel);
+    const needsWork=editableWork && area>0;
+    const needsTravel=count>0 && (added||count>l.trips);
+    const cap=added?(pool.find(j=>j.id===l.id)?.available??0)+(day.report?.lines.find(x=>x.id===l.id)?.actualHa??0):l.plannedHa;
+    const valid=(!needsWork||r.work!=="") && (!needsTravel||r.travel!=="") && ha>=0 && ha<=cap && Number.isInteger(trips)&&trips>=0&&trips<=100 && workingUsed>=0&&travelUsed>=0 && (!area?workingUsed===0:true)
+      && (added||ha>=l.plannedHa||!!r.workReason) && (trips>=l.trips||!!r.tripReason);
+    return {r,l,added,cap,editableWork,needsWork,needsTravel,valid,ha:area,count,workingUsed,travelUsed,predicted,workBudget,tripBudget,saving:workBudget+tripBudget-workingUsed-travelUsed};
+  });
+  const sum=(fn:(d:typeof details[number])=>number)=>rounded(details.reduce((n,d)=>n+fn(d),0));
+  const travel=sum(d=>d.travelUsed),closing=rounded(day.opening+day.issued-sum(d=>d.workingUsed)-travel);
+  const cell=(v:string)=> <Text style={styles.programCell}>{v}</Text>;
+  const field=(label:string,value:string,onChangeText:(s:string)=>void,editable=true)=><TextInput accessibilityLabel={label} inputMode="decimal" editable={editable} style={[styles.input,{width:148},value===""&&{backgroundColor:"#fff2bc"}]} value={value} onChangeText={onChangeText}/>;
+  const reason=(label:string,value:string,options:string[],change:(s:string)=>void)=><View style={{width:148,backgroundColor:value?C.surface:"#fff2bc"}}><Combo label={label} value={value} onChange={change} options={options.map(label=>({id:label,label}))}/></View>;
+  return <View style={styles.card}><Text style={styles.section}>{day.vehicle_name} · {displayJsplDate(day.work_date)}</Text>
+    <Text style={styles.heading}>Opening {litres(day.opening)} · Fuel issued {litres(day.issued)} · Calculated fuel left {litres(closing)} · Estimated saving {litres(sum(d=>d.saving))}</Text>
+    <Text style={styles.section}>Allocated jobs</Text>
+    <ScrollView horizontal><View><View style={[styles.tableRow,styles.greyHead]}>{["Field / trace","Job","Planned ha","Actual ha","Completion","Planned hours","Planned trips","Actual trips","Expected working L","Working estimate L","Predicted travel L","Travel estimate L","Fuel saving L","Incomplete work","Missed trip",""].map((h,i)=><Text key={i} style={styles.programCell}>{h}</Text>)}</View>
+    {details.map(({r,l,added,cap,editableWork,needsWork,needsTravel,ha,count,workingUsed,travelUsed,predicted,workBudget,saving})=><View key={l.id} style={styles.tableRow}>
+      {cell(l.trace)}{cell(l.job+(added?" · Added":""))}{cell(fmt(l.plannedHa))}
+      {field("Actual hectares (0 if none)",r.area,v=>edit(l.id,{area:v,work:"",complete:false}),!r.complete)}
+      <View style={styles.programCell}><Button label={r.complete?"Redo":"Complete"} onPress={()=>edit(l.id,{area:r.complete?"":String(cap),complete:!r.complete,work:"",workReason:""})}/></View>
+      {cell(fmt(l.hours*l.plannedHa/l.hectares))}{cell(fmt(l.trips))}{field("Actual return trips",r.trips,v=>edit(l.id,{trips:v,travel:""}))}
+      {cell(fmt(workBudget))}{editableWork?field("Working fuel estimate",needsWork?r.work:r.work||String(workingUsed),v=>edit(l.id,{work:v})):cell(fmt(workingUsed))}
+      {cell(fmt(predicted))}{field("Travel fuel estimate",needsTravel?r.travel:r.travel||String(travelUsed),v=>edit(l.id,{travel:v}),count>0)}
+      {cell(fmt(saving))}
+      {r.area!==""&&ha<l.plannedHa?reason("Incomplete work",r.workReason,workReasons,v=>edit(l.id,{workReason:v})):cell("")}
+      {r.trips!==""&&count<l.trips?reason("Missed trip",r.tripReason,tripReasons,v=>edit(l.id,{tripReason:v})):cell("")}
+      <Button label="Remove job" onPress={()=>added?setRows(old=>old.filter(x=>x.line.id!==l.id)):edit(l.id,{area:"0",trips:"0",work:"0",travel:"0",complete:false})}/>
     </View>)}
-    <View style={styles.row}>
-      <Combo label="Additional or substituted job" value={extra} onChange={setExtra}
-        options={pool.filter(job=>job.available>0 && !allLines.some(line=>line.id===job.id))
-          .map(job=>({id:job.id,label:job.job+" · "+job.trace+" · "+fmt(job.available)+" ha available"}))}/>
-      <Button label="Add actual job" disabled={!extra} onPress={()=>{
-        const job=pool.find(entry=>entry.id===extra);
-        if (!job) return;
-        setAdditional(current=>[...current,{id:job.id,crop:job.crop,trace:job.trace,job:job.job,
-          hectares:job.hectares,hours:job.hours,tractorClassId:job.tractor_class_id,workingLitres:job.working_litres,
-          tripLitres:job.trip_litres,plannedHa:0,trips:0}]);
-        setLines(current=>[...current,{id:job.id,actualHa:"",actualTrips:"0",location:""}]);
-        setExtra("");
-      }}/>
-    </View>
-    <View style={styles.row}>
-      <Input label="Actual hours" value={hours} onChange={setHours} decimal/>
-      <Input label="Closing tank fuel (L)" value={closing} onChange={setClosing} decimal/>
-      <Input label="Estimated travel fuel (L)" value={travel} onChange={setTravel} decimal/>
-      {manage && <Combo label="Management classification" value={classification} onChange={setClassification}
-        options={managementClassifications.map(label=>({id:label,label}))}/>}
-    </View>
-    <Input label={day.report ? "Correction reason" : "Changes / exceptions"} value={note} onChange={setNote}/>
-    {fuel && <Text>Consumed {litres(fuel.consumed)} · Working estimate {litres(fuel.workingEstimated)} · Carry-forward {litres(fuel.closing)}</Text>}
-    {!!savings.length && <DailyEfficiency rows={savings}/>}
-    <Button label={day.report ? "Save correction" : "Save end-of-day report"}
-      disabled={!loaded || busy || !valid || !fuel || ((Boolean(day.report) || actuals.some((line,index)=>line.actualHa>(allLines[index]?.plannedHa??0))) && !note.trim())}
-      onPress={()=>void save("tractor_programme_close",{p_day:day.id,p_lines:actuals,p_closing:num(closing),p_travel:num(travel),
-        p_hours:num(hours),p_note:note,p_classification:classification||null,p_previous_report:day.report?.id??null})}/>
+    <View style={[styles.tableRow,{backgroundColor:C.successTint}]}>{["Total","",sum(d=>d.l.plannedHa),sum(d=>d.ha),"",sum(d=>d.l.hours*d.l.plannedHa/d.l.hectares),sum(d=>d.l.trips),sum(d=>d.count),sum(d=>d.workBudget),sum(d=>d.workingUsed),sum(d=>d.predicted),travel,sum(d=>d.saving)].map((v,i)=><Text key={i} style={styles.programCell}>{typeof v==="number"?fmt(v):v}</Text>)}</View></View></ScrollView>
+    {details.some(d=>d.ha>d.cap)&&<Text style={styles.error}>Actual hectares exceed the available hectares for this job.</Text>}
+    {closing<0&&<Text style={styles.error}>Estimated fuel use exceeds the opening fuel and issues.</Text>}
+    <Combo label="Additional or substituted job" value={extra} onChange={setExtra} options={pool.filter(j=>j.available>0&&!rows.some(r=>r.line.id===j.id)).map(j=>({id:j.id,label:j.trace+" · "+j.job+" · "+fmt(j.available)+" ha"}))}/>
+    <Button label="Add actual job" disabled={!extra} onPress={()=>{const j=pool.find(x=>x.id===extra);if(j)setRows(old=>[...old,reportEntry({id:j.id,trace:j.trace,job:j.job,crop:j.crop,tractorClassId:j.tractor_class_id,hectares:j.hectares,hours:j.hours,plannedHa:0,trips:0,workingLitres:j.working_litres,tripLitres:j.trip_litres||j.route_litres||0})]);setExtra("");}}/>
+    {field("Actual hours",hours,setHours)}
+    {manage&&<Combo label="Management classification" value={classification} onChange={setClassification} options={managementClassifications.map(label=>({id:label,label}))}/>}
+    <Input label={day.report?"Correction reason":"Changes / exceptions"} value={note} onChange={setNote}/>
+    <Button label={day.report?"Save correction":"Save end-of-day report"} disabled={!loaded||busy||!details.every(d=>d.valid)||!(num(hours)>=0&&num(hours)<=24)||!(closing>=0)||!!day.report&&!note.trim()}
+      onPress={()=>void save("tractor_calculated_close",{p_day:day.id,p_closing:closing,p_travel:travel,p_hours:num(hours),p_note:note,p_classification:classification||null,p_previous_report:day.report?.id??null,
+        p_lines:details.map(d=>({id:d.l.id,actualHa:d.ha,actualTrips:d.count,location:d.l.trace,workingUsed:d.workingUsed,travelUsed:d.travelUsed,calculated:true,earnedTravel:d.tripBudget,workReason:d.ha<d.l.plannedHa?d.r.workReason:"",tripReason:d.count<d.l.trips?d.r.tripReason:"",additionalJob:d.added?d.l:null}))})}/>
   </View>;
 }
 
