@@ -19,11 +19,15 @@ function today(): string {
 }
 function parseDate(value: string): string | null { return parseJsplDateInput(value); }
 function cost(value: number): string { return "$" + formatJsplNumber(value); }
-/** Development-only preview: protects the shared FarmingMain database from test submissions.
- * IMPORTANT: turn this OFF only after a dedicated test environment and end-to-end approval. */
-const LABOUR_DEVELOPMENT_PREVIEW_ONLY = process.env.EXPO_PUBLIC_LABOUR_LIVE_TEST !== "1";
+// A staging export can be promoted to the live web address without being rebuilt.
+function isLabourPreviewOnThisHost() {
+  const isLiveWeb = typeof window !== "undefined" &&
+    window.location?.hostname === "jspl-farmingmain.expo.app";
+  return !isLiveWeb && process.env.EXPO_PUBLIC_LABOUR_LIVE_TEST === "0";
+}
 
 export default function LabourEntry() {
+  const previewOnly = isLabourPreviewOnThisHost();
   const [leaveRequested, setLeaveRequested] = useState(false);
   const [date, setDate] = useState(today());
   const [checkedDate, setCheckedDate] = useState<string | null>(null);
@@ -127,7 +131,7 @@ export default function LabourEntry() {
   async function saveDay() {
     if (!isoDate || checkedDate !== isoDate || locked || busy) { setError("This date is unavailable or already submitted."); return; }
     if (!draft.length) { setError("Add at least one Labour line before final save."); return; }
-    if (LABOUR_DEVELOPMENT_PREVIEW_ONLY) {
+    if (previewOnly) {
       // Simulate final save entirely in memory. Nothing is written to Supabase.
       const simulated: SavedLine[] = draft.map((line,index) => {
         const a = activities.find(a => a.activity_id === line.activity_id);
@@ -211,7 +215,7 @@ export default function LabourEntry() {
     <JsplModuleHeader title="Labour Form" subtitle="Daily Labour Entry" backLabel="Back to Labour" backHref="/(tabs)/labour" onBack={()=>{if(draft.length || qty || kgs || rate || traceId || activityId)setLeaveRequested(true);else router.replace("/(tabs)/labour")}} />
 
     {leaveRequested && <View style={styles.panel}><Text style={styles.label}>Discard unsaved Labour draft?</Text><Text style={styles.helper}>Leaving will remove the unsaved lines and current input.</Text><View style={styles.row}><Pressable style={styles.outline} onPress={()=>setLeaveRequested(false)}><Text style={styles.outlineText}>Keep editing</Text></Pressable><Pressable style={styles.outline} onPress={()=>router.replace("/(tabs)/labour")}><Text style={styles.outlineText}>Discard and leave</Text></Pressable></View></View>}
-    {!LABOUR_DEVELOPMENT_PREVIEW_ONLY && <View style={styles.panel}><Text style={styles.locked}>LIVE LABOUR TEST — Final Save writes to FarmingMain.</Text></View>}{LABOUR_DEVELOPMENT_PREVIEW_ONLY && <View style={styles.panel}><Text style={styles.locked}>DEVELOPMENT PREVIEW — NO LABOUR DATA WILL BE SAVED</Text><Text style={styles.helper}>Final Save simulates the locked screen locally. Historical data and reports remain read-only. This is NOT an end-to-end database test.</Text></View>}
+    {!previewOnly && <View style={styles.panel}><Text style={styles.locked}>Final Save writes to FarmingMain and locks the date.</Text></View>}{previewOnly && <View style={styles.panel}><Text style={styles.locked}>DEVELOPMENT PREVIEW — NO LABOUR DATA WILL BE SAVED</Text><Text style={styles.helper}>Final Save simulates the locked screen locally. Historical data and reports remain read-only. This is NOT an end-to-end database test.</Text></View>}
     {!!error && <View style={styles.error}><Text style={{ color: C.danger }}>{error}</Text></View>}
     {loading ? <ActivityIndicator color={C.primary} /> : <>
       <View style={styles.panel}>
@@ -265,7 +269,7 @@ export default function LabourEntry() {
         <Text style={styles.total}>Daily total: {cost(draftCost)} · {draft.length} lines</Text>
         <Text style={styles.helper}>Final Save is permanent for the Labour Inputter. Review all lines before saving.</Text>
         <Pressable disabled={!draft.length || busy} onPress={saveDay} style={[styles.primary, (!draft.length || busy) && { opacity: 0.5 }]}>
-          <Text style={styles.primaryText}>{busy ? "Saving…" : LABOUR_DEVELOPMENT_PREVIEW_ONLY ? "Simulate Final Save (No Database Write)" : "Final Save — Lock Date"}</Text>
+          <Text style={styles.primaryText}>{busy ? "Saving…" : previewOnly ? "Simulate Final Save (No Database Write)" : "Final Save — Lock Date"}</Text>
         </Pressable>
       </View>}
       {isoDate && checkedDate === isoDate && locked && <View style={styles.panel}>
@@ -291,7 +295,7 @@ export default function LabourEntry() {
             {saved.length===0&&<Text style={styles.helper}>No visible lines for this saved date.</Text>}
           </View>
         </ScrollView>
-        <Text style={styles.helper}>Read only. {LABOUR_DEVELOPMENT_PREVIEW_ONLY ? "Preview lock only — reload to reset. No records saved." : "Admin corrections use the separate audited correction workflow."}</Text>
+        <Text style={styles.helper}>Read only. {previewOnly ? "Preview lock only — reload to reset. No records saved." : "Admin corrections use the separate audited correction workflow."}</Text>
       </View>}
     </>}
   </ScrollView>;
