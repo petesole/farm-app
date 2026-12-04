@@ -21,7 +21,8 @@ function parseDate(value: string): string | null { return parseJsplDateInput(val
 function cost(value: number): string { return "$" + formatJsplNumber(value); }
 /** Development-only preview: protects the shared FarmingMain database from test submissions.
  * IMPORTANT: turn this OFF only after a dedicated test environment and end-to-end approval. */
-const LABOUR_DEVELOPMENT_PREVIEW_ONLY = process.env.EXPO_PUBLIC_LABOUR_LIVE_TEST !== "1";
+const onProductionWeb = typeof window !== "undefined" && window.location?.hostname === "jspl-farmingmain.expo.app";
+const LABOUR_DEVELOPMENT_PREVIEW_ONLY = !onProductionWeb && process.env.EXPO_PUBLIC_LABOUR_LIVE_TEST !== "1";
 
 export default function LabourEntry() {
   const [leaveRequested, setLeaveRequested] = useState(false);
