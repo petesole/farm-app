@@ -148,11 +148,17 @@ export function LabourEntryForm({ preview = false }: { preview?: boolean }) {
       // Confirm both the date lock and saved lines from the database.
       const [day, lines] = await Promise.all([
         supabase.from("labour_v2_day").select("labour_date").eq("labour_date", isoDate).single(),
-        supabase.from("labour_v2_costs").select("id,labour_date,tracecode_id,activity_id,activity_name,labour_measure,labour_qty,kgs,unit_cost,total_cost,cost_per_ha").eq("labour_date", isoDate).order("id", { ascending: true }).limit(draft.length),
+        supabase.from("labour_v2_costs").select("id,labour_date,tracecode_id,activity_id,activity_name,labour_measure,labour_qty,kgs,unit_cost,total_cost,cost_per_ha").eq("labour_date", isoDate).order("id", { ascending: true }).limit(draft.length + 1),
       ]);
       if (day.error || !day.data) throw day.error || new Error("Save completed but the date lock could not be verified.");
       if (lines.error) throw lines.error;
-      if (lines.data?.length !== draft.length) throw new Error("Submitted row count could not be verified. Keep this tab open and check Input History.");
+      const signature = (row: Pick<SavedLine, "tracecode_id" | "activity_id" | "labour_qty" | "kgs" | "unit_cost">) =>
+        JSON.stringify([row.tracecode_id, row.activity_id, row.labour_qty, row.kgs, row.unit_cost].map(value => value == null ? null : Number(value)));
+      const actual = (lines.data || []).map(signature).sort();
+      const expected = draft.map(signature).sort();
+      if (actual.length !== expected.length || expected.some((line, i) => line !== actual[i])) {
+        throw new Error("The saved lines could not be verified. Keep this tab open and check Input History.");
+      }
       setLocked(true); setSaved(lines.data as SavedLine[]); setDraft([]);
       setCheckedDate(isoDate);
     } catch (e: any) {
