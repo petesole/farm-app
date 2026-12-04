@@ -111,6 +111,7 @@ export default function PotatoMarket() {
   const editingPayment=payments.find(p=>p.payment_id===paymentEdit);
   const dispatch=correctionMode?latestAllocated:dispatches.find(d=>d.dispatch_id===dispatchId);
   const availableDNotes=dispatches;
+  const marketByDispatchId = new Map(pendingMarketDNotes.map(d => [d.dispatch_id, d.market_name] as const));
   const eligibleContracts=presales.filter(c=>c.status==="active" && !!dispatch &&
     (correctionMode||sizes.filter(([code])=>Number(dispatch?.counts[code]||0)>0).every(([code])=>
       c.lines.some(l=>l.size_code===code && l.reserved>=Number(dispatch?.counts[code]||0)))));
@@ -311,7 +312,7 @@ export default function PotatoMarket() {
       {correctionMode?<Text style={{fontWeight:"700",marginVertical:6}}>Correcting {latestAllocated?.dnote_number}</Text>:
       <Picker selectedValue={dispatchId} onValueChange={v=>{setDispatchId(v);setPrices({});setPresaleChoice("");}}>
         <Picker.Item label="Choose unallocated D-Note" value=""/>
-        {availableDNotes.map(d=><Picker.Item key={d.dispatch_id} value={d.dispatch_id} label={d.dnote_number+" · "+showDate(d.dnote_date)}/>)}
+        {availableDNotes.map(d=><Picker.Item key={d.dispatch_id} value={d.dispatch_id} label={`${d.dnote_number} · ${marketByDispatchId.get(d.dispatch_id)?.trim() || "Unassigned market"} · ${showDate(d.dnote_date)}`}/>)}
       </Picker>}
       {dispatch&&<>
         <Text>D-Note date: {showDate(dispatch.dnote_date)}</Text>
