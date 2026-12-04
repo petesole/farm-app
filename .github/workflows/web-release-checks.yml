@@ -1,0 +1,19 @@
+name: Web release checks
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  export-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check scripts/web-release.mjs && node --check scripts/test-web-candidate.cjs
+      - run: npm run build:web
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/tractor-programme-browser.cjs
