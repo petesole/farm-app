@@ -43,7 +43,15 @@ export default function JobRequirements({home=false,embedded=false,availability=
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const linkedJob=params.job?(data?.rows.find(r=>r.job_id===params.job)??data?.progress?.find(r=>r.job_id===params.job)):undefined;
  const load=useCallback(async()=>{setData(await stockRequest('?job_requirements=1'));},[]);
- useFocusEffect(useCallback(()=>{void load().catch(e=>setError(e.message));},[load]));
+ useFocusEffect(useCallback(()=>{
+  let active=true;
+  const refresh=()=>{if(active)void load().catch(e=>{if(active)setError(e.message);});};
+  refresh();
+  if(!embedded||edit||review)return ()=>{active=false;};
+  const timer=setInterval(refresh,30000);
+  if(typeof window!=='undefined')window.addEventListener('focus',refresh);
+  return ()=>{active=false;clearInterval(timer);if(typeof window!=='undefined')window.removeEventListener('focus',refresh);};
+ },[load,embedded,!!edit,review]));
  const buy=data?.access.is_buyer||data?.access.is_admin;
  const portions=useMemo<ReportRow[]>(()=>{
   const requirements=new Map((data?.rows??[]).map(r=>[r.key,r]));
