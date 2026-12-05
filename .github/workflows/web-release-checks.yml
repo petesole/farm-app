@@ -78,3 +78,45 @@ jobs:
           }
           if (mismatches) throw Error(mismatches + ' staff entry points could not be verified');
           NODE
+  regional-staff-entry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect offline web registrations in app sources
+        run: |
+          git ls-files | grep -Ei '(service[-_.]?worker|(^|/)sw\.js|workbox|manifest\.webmanifest)' || true
+          git grep -nEi 'serviceWorker|service-worker|workbox|caches\.open' -- app components lib utils public scripts || true
+      - name: Check the public homepage through Zimbabwe networks
+        run: |
+          node --input-type=module <<'NODE'
+          const api='https://api.globalping.io/v1/measurements';
+          const site='jspl-farmingmain.expo.app';
+          const ref='https://jspl-farmingmain--94be334a37.expo.app';
+          const entry = html => html.match(/entry-[a-f0-9]{32}\.js/i)?.[0];
+          const expected=entry(await (await fetch(ref)).text());
+          if (!expected) throw Error('Cannot determine reference entry');
+          const request={type:'http',target:site,locations:[{country:'ZW',limit:2}],measurementOptions:{protocol:'HTTPS',request:{method:'GET',path:'/'}}};
+          const response=await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(request)});
+          const ticket=await response.json();
+          if(!response.ok) throw Error('ZW probe unavailable: '+JSON.stringify(ticket));
+          console.log('Public measurement',ticket.id,'Expected',expected);
+          for(let attempt=0;attempt<20;attempt++){
+            await new Promise(done=>setTimeout(done,1500));
+            const poll=await fetch(api+'/'+encodeURIComponent(ticket.id));
+            if(!poll.ok) throw Error('Cannot read measurement: '+poll.status);
+            const measurement=await poll.json();
+            if(measurement.status!=='finished') continue;
+            let checked=0;
+            for(const {probe,result} of measurement.results){
+              const bundle=entry(result.rawBody||'');
+              console.log(JSON.stringify({country:probe.country,city:probe.city,network:probe.network,status:result.statusCode,entry:bundle,edge:result.headers?.['cf-ray']}));
+              if(result.statusCode!==200 || !bundle) throw Error('Cannot verify regional homepage');
+              if(bundle!==expected) throw Error('Zimbabwe homepage differs from promoted deployment');
+              checked++;
+            }
+            if(!checked) throw Error('No Zimbabwe probe returned a homepage');
+            process.exit(0);
+          }
+          throw Error('Regional measurement timed out');
+          NODE
