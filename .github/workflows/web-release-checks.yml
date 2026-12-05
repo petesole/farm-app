@@ -22,6 +22,7 @@ jobs:
           grep -rFl --include='*.js' 'Save Correction' dist/_expo/static/js/web >/dev/null
           if grep -rFl --include='*.js' 'Preview only. Corrections are not written to FarmingMain.' dist/_expo/static/js/web; then exit 1; fi
       - run: npx playwright install --with-deps chromium
+      - run: node tests/published-admin-labour.cjs
       - run: node tests/tractor-programme-browser.cjs
   inspect-live-admin:
     runs-on: ubuntu-latest
