@@ -4,6 +4,32 @@ const {click,displayFixture}=require('./buying-development-browser.cjs');
 const site=process.env.BUYING_TEST_URL||'https://jspl-farmingmain--development.expo.app';
 const field=(p,name)=>p.getByRole('textbox',{name,exact:true});
 async function pick(p,name,value){await field(p,name).click();await click(p,value);}
+async function checkReportFilters(p){
+ const status=field(p,'Filter Status');
+ await status.waitFor();
+ for(const [label,choice] of [['Filter Job Card','JC-12'],['Filter Unit price','75.00']]){
+  const input=field(p,label);
+  await input.click();
+  const option=p.getByRole('button',{name:choice,exact:true});
+  await option.waitFor();
+  const boxes=await input.evaluate(el=>{
+   const row=el.parentElement;
+   const rect=node=>{const {left,right,top}=node.getBoundingClientRect();return {left,right,top}};
+   return {input:rect(el),row:rect(row),clear:rect(row.querySelector('[role="button"]')),
+    baseline:rect(document.querySelector('input[aria-label="Filter Status"]')).top};
+  });
+  const menu=await option.boundingBox();
+  assert(Math.abs(boxes.input.top-boxes.baseline)<1,label+' must line up with Status');
+  assert(boxes.input.left>=boxes.row.left&&boxes.input.right<=boxes.clear.left+1&&boxes.clear.right<=boxes.row.right,label+' input and clear button must fit the column');
+  assert(menu.x>=boxes.row.left-1&&menu.x+menu.width<=boxes.row.right+1,label+' choices must fit the column');
+  await option.click();
+  assert.equal(await input.inputValue(),choice);
+ }
+ await p.getByRole('button',{name:'Job Card JC-12',exact:true}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Job Card JC-11',exact:true}).count(),0);
+ await click(p,'Clear Report Filters');
+ await p.getByRole('button',{name:'Job Card JC-11',exact:true}).first().waitFor();
+}
 async function run(browser,width){
  const context=await browser.newContext({viewport:{width,height:900}});
  const supplier={id:'61',label:'Screen supplier'},other={id:'62',label:'Second supplier'};
@@ -30,7 +56,7 @@ async function run(browser,width){
  const p=await context.newPage();p.setDefaultTimeout(14000);p.on('pageerror',e=>errors.push(e.message));
  try{
   await p.goto(site+'/login');await p.getByPlaceholder('email@example.com').fill('screen@example.invalid');await p.getByPlaceholder('password',{exact:true}).fill('display-fixture-only');await p.getByText('Sign In',{exact:true}).last().click();await p.waitForURL(u=>!u.pathname.endsWith('/login'));
-  await p.goto(site+'/job-cards');await click(p,'New Job Card');await pick(p,'Vehicle Type','Tractor');await pick(p,'Vehicle or implement','Screen test tractor');
+  await p.goto(site+'/job-cards');await checkReportFilters(p);await click(p,'New Job Card');await pick(p,'Vehicle Type','Tractor');await pick(p,'Vehicle or implement','Screen test tractor');
   await field(p,'Problem description').fill('Service front axle');await pick(p,'Category 1','Filters');await pick(p,'Part 1','F-12 · Service filter');
   await p.getByText(/already has an unconfirmed requirement on JC-11/).waitFor();
   assert(await p.getByRole('button',{name:'Save Job Card',exact:true}).isDisabled());
