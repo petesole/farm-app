@@ -28,6 +28,7 @@ export default function Buying(){
  const params=useLocalSearchParams<{view?:string;bo?:string}>();
  const view:List=lists.includes(params.view as List)?params.view as List:'Job Cards';
  const {width}=useWindowDimensions();
+ const narrowDesk=width>=701&&width<1000;
  const [desk,setDesk]=useState<Desk>(),[panel,setPanel]=useState<Panel|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [sourcePart,setSourcePart]=useState(''),[moveQty,setMoveQty]=useState('');
  const [notes,setNotes]=useState<Note[]>([]),[cards,setCards]=useState<Card[]>([]),[reason,setReason]=useState(''),[busy,setBusy]=useState(false);
@@ -124,6 +125,6 @@ export default function Buying(){
  }
  const panelTitles={direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
  return <ScrollView contentContainerStyle={S.page}><StockV2Header title={panel?panelTitles[panel.kind]:'Buying'} {...(panel?{backLabel:'← '+view,onStock:()=>{if(!busy){setPanel(null);if(params.bo)router.setParams({bo:''})}}}:{dashboard:true,allowMain:desk?.access.can_main})}/>
- {!panel&&desk&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:width>=1000?'nowrap':'wrap',alignItems:'stretch',gap:5}}>{tabs.map(t=><Pressable accessibilityRole="tab" accessibilityState={{selected:t===view}} key={t} disabled={busy} onPress={()=>selected(t)} style={{flexGrow:1,flexBasis:width>=1000?0:125,minWidth:0,paddingHorizontal:3,paddingVertical:12,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.primaryDark,borderRadius:7,backgroundColor:t===view?C.primaryDark:C.surface}}><Text style={{textAlign:'center',fontWeight:'700',color:t===view?'white':C.primaryDark}}>{t}{counts[t]!=null?' ('+counts[t]+')':''}</Text></Pressable>)}</View>}
+ {!panel&&desk&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:width>=701?'nowrap':'wrap',alignItems:'stretch',gap:5}}>{tabs.map(t=><Pressable accessibilityRole="tab" accessibilityLabel={t} accessibilityState={{selected:t===view}} key={t} disabled={busy} onPress={()=>selected(t)} style={{flexGrow:1,flexBasis:width>=701?0:125,minWidth:0,paddingHorizontal:3,paddingVertical:12,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.primaryDark,borderRadius:7,backgroundColor:t===view?C.primaryDark:C.surface}}><Text style={{textAlign:'center',fontSize:narrowDesk?11:14,fontWeight:'700',color:t===view?'white':C.primaryDark}}>{narrowDesk&&t==='Authorisations'?'Authori\u00adsations':t}{counts[t]!=null?' ('+counts[t]+')':''}</Text></Pressable>)}</View>}
  {!!error&&<View style={S.row}><Text style={S.error}>{error}</Text><Button title="Refresh" onPress={()=>{setError('');void load().catch(e=>setError(e.message));}}/></View>}{!!notice&&<Text style={S.success}>{notice}</Text>}{content()}</ScrollView>;
 }
