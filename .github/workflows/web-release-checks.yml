@@ -15,5 +15,42 @@ jobs:
       - run: npm ci
       - run: node --check scripts/web-release.mjs && node --check scripts/test-web-candidate.cjs
       - run: npm run build:web
+      - name: Check the exported Admin correction form
+        shell: bash
+        run: |
+          grep -rFl --include='*.js' 'Save Additional Line' dist/_expo/static/js/web >/dev/null
+          grep -rFl --include='*.js' 'Save Correction' dist/_expo/static/js/web >/dev/null
+          if grep -rFl --include='*.js' 'Preview only. Corrections are not written to FarmingMain.' dist/_expo/static/js/web; then exit 1; fi
       - run: npx playwright install --with-deps chromium
       - run: node tests/tractor-programme-browser.cjs
+  inspect-live-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Identify the Admin form in bundles referenced by the live correction page
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const page = new URL('https://jspl-farmingmain.expo.app/labour-correction');
+          const read = async url => {
+            const res = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000)});
+            if (!res.ok) throw Error('HTTP ' + res.status + ' for ' + url.pathname);
+            return res.text();
+          };
+          const html = await read(page);
+          const assets = new Set();
+          for (const match of html.matchAll(/(?:src|href)=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)) {
+            const url = new URL(match[1], page);
+            if (url.origin === page.origin && url.pathname.startsWith('/_expo/static/js/web/')) assets.add(url.href);
+          }
+          let oldForm = false, fixedForm = false;
+          for (const href of assets) {
+            const url = new URL(href);
+            const js = await read(url);
+            oldForm ||= js.includes('Preview only. Corrections are not written to FarmingMain.');
+            fixedForm ||= js.includes('Save Additional Line') && js.includes('Save Correction');
+            console.log('Web asset: ' + url.pathname);
+          }
+          console.log(JSON.stringify({assets:assets.size,oldForm,fixedForm}));
+          if (!oldForm && !fixedForm) console.log('Form signature inconclusive in page assets.');
+          NODE
