@@ -9,7 +9,6 @@ import { formatJsplDate, jsplColors as C } from "@/constants/jspl-design";
 type Row={source_id:number;source_type:string;labour_date:string;tracecode_id:number;activity_id:number;labour_qty:number;kgs:number|null;unit_cost:number};
 type Trace={tracecode_id:number;tracecode_name:string};
 type Activity={activity_id:number;activity_name:string;active:boolean;labour_measure:"Kgs"|"Unit"};
-const liveTest=process.env.EXPO_PUBLIC_LABOUR_LIVE_TEST!=="0";
 export default function LabourCorrection(){
  const {recordId,historyDate,workDate,source}=useLocalSearchParams<{recordId?:string;historyDate?:string;workDate?:string;source?:string}>();
  const adding=!recordId;
@@ -18,7 +17,7 @@ export default function LabourCorrection(){
  const [savedDate,setSavedDate]=useState(""),[activities,setActivities]=useState<Activity[]>([]),[traces,setTraces]=useState<Trace[]>([]);
  const [traceId,setTraceId]=useState(""),[activityId,setActivityId]=useState("");
  const [qty,setQty]=useState(""),[kgs,setKgs]=useState(""),[rate,setRate]=useState(""),[reason,setReason]=useState("");
- const [error,setError]=useState(""),[loading,setLoading]=useState(true),[reviewed,setReviewed]=useState(false),[saving,setSaving]=useState(false);
+ const [error,setError]=useState(""),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false);
  useEffect(()=>{let alive=true;(async()=>{try{
   const auth=await supabase.rpc("my_farm_app_roles");
   if(auth.error)throw Error(auth.error.message);
@@ -44,14 +43,13 @@ export default function LabourCorrection(){
  const inKgs=activity?.labour_measure==="Kgs";
  const measure=inKgs?kgs:qty;
  const value=Number(measure)*Number(rate);
- async function review(){
+ async function saveCorrection(){
   if(saving)return;
-  setReviewed(false);
+
   if(!traceId||!activity){setError("Select a trace and activity.");return;}
   if(!measure.trim()||!Number.isFinite(Number(measure))||Number(measure)<=0||!rate.trim()||!Number.isFinite(Number(rate))||Number(rate)<0){setError("Enter a positive measure and valid unit cost.");return;}
   if(reason.trim().length<8){setError("Enter a correction reason of at least eight characters.");return;}
   setError("");
-  if(!liveTest){setReviewed(true);return;}
   setSaving(true);
   try {
    const result=await supabase.rpc("labour_v2_admin_save_line",{
@@ -72,20 +70,20 @@ export default function LabourCorrection(){
   {savedDate&&<View style={s.panel}>
    <Text style={s.title}>{adding?"Add Line to Saved Date":"Edit Labour Line #"+id}</Text>
    <Text>Saved date: {formatJsplDate(savedDate)} (locked)</Text>
-   <Text style={s.label}>{liveTest?"Saving records an audited correction in FarmingMain.":"Preview only. Corrections are not written to FarmingMain."}</Text>
+   <Text style={s.label}>Saving records this change and your reason in the Labour audit history.</Text>
    <ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1}}>
     <View style={{minWidth:720,flex:1,flexDirection:"row",gap:10}}>
-     <View style={{flex:1,minWidth:180}}><JsplSearchCombo label="Trace" selector="product" options={traces.map(t=>({id:String(t.tracecode_id),label:t.tracecode_name}))} value={traceId} onChange={v=>{setReviewed(false);setTraceId(String(v??""))}} /></View>
-     <View style={{flex:1,minWidth:180}}><JsplSearchCombo label="Activity" selector="product" options={activities.filter(a=>a.active||String(a.activity_id)===activityId).map(a=>({id:String(a.activity_id),label:a.activity_name}))} value={activityId} onChange={v=>{setReviewed(false);setActivityId(String(v??""))}} /></View>
-     {activity&&<View style={{width:100}}><Text style={s.label}>{inKgs?"Kgs":"Qty"}</Text><TextInput accessibilityLabel={inKgs?"Kgs":"Qty"} style={s.input} value={measure} onChangeText={v=>{setReviewed(false);(inKgs?setKgs:setQty)(v)}} keyboardType="decimal-pad"/></View>}
-     <View style={{width:100}}><Text style={s.label}>Unit Cost</Text><TextInput accessibilityLabel="Unit Cost" style={s.input} value={rate} onChangeText={v=>{setReviewed(false);setRate(v)}} keyboardType="decimal-pad"/></View>
+     <View style={{flex:1,minWidth:180}}><JsplSearchCombo label="Trace" selector="product" options={traces.map(t=>({id:String(t.tracecode_id),label:t.tracecode_name}))} value={traceId} onChange={v=>{setTraceId(String(v??""))}} /></View>
+     <View style={{flex:1,minWidth:180}}><JsplSearchCombo label="Activity" selector="product" options={activities.filter(a=>a.active||String(a.activity_id)===activityId).map(a=>({id:String(a.activity_id),label:a.activity_name}))} value={activityId} onChange={v=>{setActivityId(String(v??""))}} /></View>
+     {activity&&<View style={{width:100}}><Text style={s.label}>{inKgs?"Kgs":"Qty"}</Text><TextInput accessibilityLabel={inKgs?"Kgs":"Qty"} style={s.input} value={measure} onChangeText={inKgs?setKgs:setQty} keyboardType="decimal-pad"/></View>}
+     <View style={{width:100}}><Text style={s.label}>Unit Cost</Text><TextInput accessibilityLabel="Unit Cost" style={s.input} value={rate} onChangeText={setRate} keyboardType="decimal-pad"/></View>
      <View style={{width:100}}><Text style={s.label}>Value</Text><Text>{activity&&measure.trim()&&rate.trim()&&Number.isFinite(value)?"$"+value.toFixed(2):"—"}</Text></View>
     </View>
    </ScrollView>
    <Text style={s.label}>Reason for correction (mandatory)</Text>
-   <TextInput accessibilityLabel="Reason for correction" style={[s.input,{minHeight:76}]} multiline value={reason} onChangeText={v=>{setReviewed(false);setReason(v)}}/>
-   <Pressable accessibilityRole="button" style={s.button} disabled={saving} onPress={()=>void review()}><Text>{saving?"Saving…":liveTest?"Save Correction":"Validate Preview"}</Text></Pressable>
-   {reviewed&&<Text accessibilityRole="alert">Correction validated in preview. No changes saved.</Text>}
+   <TextInput accessibilityLabel="Reason for correction" style={[s.input,{minHeight:76}]} multiline value={reason} onChangeText={setReason}/>
+   <Pressable accessibilityRole="button" style={s.button} disabled={saving} onPress={()=>void saveCorrection()}><Text>{saving?"Saving…":adding?"Save Additional Line":"Save Correction"}</Text></Pressable>
+
   </View>}
  </ScrollView>;
 }
