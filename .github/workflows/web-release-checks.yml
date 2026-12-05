@@ -1,0 +1,133 @@
+name: Web release checks
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  export-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check scripts/web-release.mjs && node --check scripts/test-web-candidate.cjs
+      - run: npm run build:web
+      - name: Check the exported Admin correction form
+        shell: bash
+        run: |
+          grep -rFl --include='*.js' 'Save Additional Line' dist/_expo/static/js/web >/dev/null
+          grep -rFl --include='*.js' 'Save Correction' dist/_expo/static/js/web >/dev/null
+          if grep -rFl --include='*.js' 'Preview only. Corrections are not written to FarmingMain.' dist/_expo/static/js/web; then exit 1; fi
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/published-admin-labour.cjs
+      - run: node tests/tractor-programme-browser.cjs
+  inspect-live-admin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      VERIFIED_DEPLOYMENT: ${{ vars.JSPL_VERIFIED_DEPLOYMENT_ID || '94be334a37' }}
+    steps:
+      - name: Compare staff entry points with the verified EAS deployment
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import {createHash} from 'node:crypto';
+          const id = process.env.VERIFIED_DEPLOYMENT;
+          if (!/^[a-z0-9-]+$/.test(id)) throw Error('Invalid reference deployment ID');
+          const staff = 'https://jspl-farmingmain.expo.app';
+          const reference = 'https://jspl-farmingmain--' + id + '.expo.app';
+          const routes = ['/', '/?utm_source=chatgpt.com', '/labour', '/labour-history',
+            '/labour-correction', '/labour-history?date=29%2F11%2F2026&release=' + id];
+          const bundles = new Map();
+          async function jsInfo(url) {
+            const response = await fetch(url, {signal:AbortSignal.timeout(15000)});
+            if (!response.ok) throw Error('Asset HTTP ' + response.status);
+            const js = await response.text();
+            return {file:url.pathname.split('/').pop(), sha:createHash('sha256').update(js).digest('hex').slice(0,16),
+              old:js.includes('Preview only. Corrections are not written to FarmingMain.'),
+              fixed:js.includes('Save Additional Line') && js.includes('Save Correction')};
+          }
+          async function inspect(host, route) {
+            const response = await fetch(host + route, {signal:AbortSignal.timeout(15000)});
+            if (!response.ok) throw Error('Page HTTP ' + response.status);
+            const html = await response.text();
+            const scripts = new Set();
+            for (const match of html.matchAll(/(?:src|href)=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)) {
+              const url = new URL(match[1], response.url);
+              if (url.origin === host && url.pathname.startsWith('/_expo/static/js/web/')) scripts.add(url.href);
+            }
+            const data = [];
+            for (const href of scripts) {
+              if (!bundles.has(href)) bundles.set(href,jsInfo(new URL(href)));
+              data.push(await bundles.get(href));
+            }
+            console.log('ROUTE ' + JSON.stringify({host,route,status:response.status,
+              cache:response.headers.get('cache-control'),age:response.headers.get('age'),data}));
+            return data;
+          }
+          let mismatches = 0;
+          for (const route of routes) {
+            try {
+              const [actual, expected] = await Promise.all([inspect(staff,route),inspect(reference,route)]);
+              if (!expected.some(a=>a.fixed) || !actual.some(a=>a.fixed) || actual.some(a=>a.old) ||
+                  actual.map(a=>a.sha).sort().join() !== expected.map(a=>a.sha).sort().join()) mismatches++;
+            } catch(e) { console.log('ROUTE ERROR', route, e.message); mismatches++; }
+          }
+          if (mismatches) throw Error(mismatches + ' staff entry points could not be verified');
+          NODE
+  regional-staff-entry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect offline web registrations in app sources
+        run: |
+          git ls-files | grep -Ei '(service[-_.]?worker|(^|/)sw\.js|workbox|manifest\.webmanifest)' || true
+          git grep -nEi 'serviceWorker|service-worker|workbox|caches\.open' -- app components lib utils public scripts || true
+      - name: Check the public homepage from a Zimbabwe or Johannesburg probe
+        run: |
+          node --input-type=module <<'NODE'
+          const api='https://api.globalping.io/v1/measurements';
+          const site='jspl-farmingmain.expo.app';
+          const ref='https://jspl-farmingmain--94be334a37.expo.app';
+          const entry = html => html.match(/entry-[a-f0-9]{32}\.js/i)?.[0];
+          const reference=await fetch(ref,{headers:{'Accept-Encoding':'identity'}});
+          const referenceTag=reference.headers.get('etag');
+          const expected=entry(await reference.text());
+          if (!expected) throw Error('Cannot determine reference entry');
+          const request={type:'http',target:site,locations:[{country:'ZW',limit:2}],measurementOptions:{protocol:'HTTPS',request:{method:'GET',path:'/',headers:{Range:'bytes=-4096','Accept-Encoding':'identity'}}}};
+          async function measure(body) {
+            const response=await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+            return response.json();
+          }
+          let ticket=await measure(request);
+          if(ticket.error?.type==='no_probes_found') {
+            console.log('No Zimbabwe probe available. Checking Johannesburg as a regional comparison.');
+            ticket=await measure({...request, locations:[{city:'Johannesburg',country:'ZA',limit:2}]});
+          }
+          if(!ticket.id) throw Error('Regional probe unavailable: '+JSON.stringify(ticket));
+          console.log('Public measurement',ticket.id,'Expected',expected);
+          for(let attempt=0;attempt<20;attempt++){
+            await new Promise(done=>setTimeout(done,1500));
+            const poll=await fetch(api+'/'+encodeURIComponent(ticket.id));
+            if(!poll.ok) throw Error('Cannot read measurement: '+poll.status);
+            const measurement=await poll.json();
+            if(measurement.status!=='finished') continue;
+            let checked=0;
+            for(const {probe,result} of measurement.results){
+              const bundle=entry(result.rawBody||'');
+              const gotTag=result.headers?.etag;
+              console.log(JSON.stringify({country:probe.country,city:probe.city,network:probe.network,status:result.statusCode,entry:bundle,edge:result.headers?.['cf-ray'],gotTag,referenceTag,range:result.headers?.['content-range'],bodyLength:result.rawBody?.length,tail:result.rawBody?.slice(-180)}));
+              if (![200,206].includes(result.statusCode)) throw Error('Regional HTTP error');
+              if (bundle && bundle!==expected) throw Error('Regional homepage differs from promoted deployment');
+              if (!bundle && (!gotTag || gotTag!==referenceTag)) throw Error('Cannot identify the regional copy');
+              checked++;
+            }
+            if(!checked) throw Error('No regional probe returned a homepage');
+            process.exit(0);
+          }
+          throw Error('Regional measurement timed out');
+          NODE
