@@ -17,12 +17,12 @@ import {jsplColors as C} from '@/constants/jspl-design';
 
 const lists=['Job Cards','Direct Orders','BOs','Authorisations','POs','Town Trips','Out for Repair','Receiving','Outstanding GRVs','Allocations'] as const;
 type List=typeof lists[number];
-type Panel={kind:'direct'|'approve'|'issue'|'print'|'trip'|'newTrip'|'matchNote'|'move'|'reviewMove'|'planCollection'|'repair'|'planRepair';id?:string};
+type Panel={kind:'direct'|'approve'|'issue'|'print'|'trip'|'newTrip'|'matchNote'|'move'|'reviewMove'|'cancelBO'|'cancelPO'|'planCollection'|'repair'|'planRepair';id?:string};
 type Note={document_id:number;delivery_note:string;supplier_name:string;item_name:string;quantity:number;owner_code:string;document_date:string};
 type Card={id:string;job_number:number;vehicle_name:string;closed_at:string|null;parts:{part_id:number;item_code:string;direct_expense:boolean;item_name:string;owner_code:string;reserved:number;issued:number;quantity:number;available?:number;cancelled_quantity?:number}[]};
 const col=<T,>(key:string,title:string,value:(r:T)=>unknown,width=145):ReportColumn<T>=>({key,title,value,width});
 const link=<T,>(key:string,title:string,value:(r:T)=>string,onPress:(r:T)=>void,width=150):ReportColumn<T>=>({key,title,value,onPress,width,exportValue:true});
-const state=(r:BuyingLine)=>({pending:'Awaiting authorisation',approved:r.available>0?'Approved':'Fully ordered',draft:'Draft',rejected:'Returned'}[r.status]??r.status);
+const state=(r:BuyingLine)=>({pending:'Awaiting authorisation',approved:r.available>0?'Approved':r.cancelled>0?'Balance cancelled':'Fully ordered',draft:'Draft',rejected:'Returned'}[r.status]??r.status);
 const ref=(n:number|null)=>n?'JC-'+n:'';
 export default function Buying(){
  const params=useLocalSearchParams<{view?:string;bo?:string}>();
@@ -58,6 +58,7 @@ export default function Buying(){
  const tabs=lists.filter(tso=>tso!=='Authorisations'||admin);
  const counts:Partial<Record<List,number>>=desk?{'Authorisations':new Set(desk.bos.filter(b=>b.status==='pending').map(b=>b.id)).size+desk.moves.filter(m=>m.status==='pending').length,'Out for Repair':desk.repairs.filter(r=>!r.closed).length}:{};
  const boRows=desk?.bos.filter(b=>b.id===panel?.id)??[],bo=boRows[0];
+ const cancellingBO=desk?.bos.find(r=>r.id+'/'+r.position===panel?.id),cancellingPO=desk?.pos.find(r=>String(r.id)===panel?.id);
  const poRows=desk?.pos.filter(p=>String(p.po)===panel?.id)??[],po=poRows[0];
  const jobNote=desk?.job_notes.find(r=>r.receipt+'/'+r.line===panel?.id);
  const repair=desk?.repairs.find(r=>String(r.id)===panel?.id),trip=desk?.trips.find(t=>t.id===panel?.id);
@@ -72,6 +73,11 @@ export default function Buying(){
   if(!desk)return <Text style={S.muted}>{error?'':'Loading Buying…'}</Text>;
   const parts=cards.filter(c=>!c.closed_at).flatMap(c=>c.parts.filter(p=>!p.direct_expense).map(p=>({...p,card:c.id,number:c.job_number,asset:c.vehicle_name})));
   if(panel){
+   if(panel.kind==='cancelBO'&&cancellingBO||panel.kind==='cancelPO'&&cancellingPO){
+    const isBO=panel.kind==='cancelBO',row=isBO?cancellingBO!:cancellingPO!;
+    const qty=isBO?cancellingBO!.available:cancellingPO!.to_collect;
+    return <><Text style={S.title}>{isBO?'BO-'+cancellingBO!.number:cancellingPO!.reference} · {row.item}</Text><Text>{qty} {isBO?'still to order':'uncollected units will return to the BO'}</Text><Field label="Reason for cancellation" value={reason} onChange={setReason}/><Button title="Confirm cancellation" disabled={busy||reason.trim().length<3} onPress={()=>void save(isBO?'cancel_bo_balance':'cancel_po_balance',{...(isBO?{bo:cancellingBO!.id,position:cancellingBO!.position}:{line:cancellingPO!.id}),reason:reason.trim(),expected:qty},'Outstanding balance cancelled.')}/></>;
+   }
    if(panel.kind==='move'){
     const target=parts.find(p=>String(p.part_id)===panel.id);
     if(!target)return <Text>The target Job Card has changed.</Text>;
@@ -94,14 +100,16 @@ export default function Buying(){
     <StockReport title={'BO-'+bo.number} rows={boRows} columns={boCols.slice(2)}/>
     {bo.status==='pending'&&admin&&<><Button title="Authorise BO" disabled={busy} onPress={()=>void save('approve_bo',{id:bo.id,version:bo.version},'BO authorised.')}/><View style={S.row}><Field label="Reason for returning" value={reason} onChange={setReason}/><Button title="Return to Buyer" disabled={busy||reason.trim().length<3} onPress={()=>void save('return_bo',{id:bo.id,version:bo.version,reason:reason.trim()},'BO returned.')}/></View></>}
     {bo.origin==='direct'&&['draft','rejected'].includes(bo.status)&&<Button title="Edit Direct Order" onPress={()=>open('direct',bo.id)}/>}
-    {bo.status==='approved'&&admin&&boRows.some(r=>r.available>0)&&<Button title="Create PO / Town Trip" onPress={()=>open('issue',bo.id)}/>}</>;
+    {bo.status==='approved'&&admin&&boRows.some(r=>r.available>0)&&<Button title="Create PO / Town Trip" onPress={()=>open('issue',bo.id)}/>}
+    {admin&&bo.status==='approved'&&boRows.filter(r=>r.available>0).map(r=><Button key={r.position} title={'Cancel unused balance · '+r.item} onPress={()=>open('cancelBO',r.id+'/'+r.position)}/>)}</>;
    if(panel.kind==='print'&&po){
     const rows=poRows.map(r=>({item:r.item,quantity:r.quantity,price:Number(r.price).toFixed(2),value:(r.quantity*r.price).toFixed(2)}));
     const cols=[{key:'item',title:'Item'},{key:'quantity',title:'Quantity'},{key:'price',title:'Unit price'},{key:'value',title:'Amount'}];
     const details=[po.supplier,po.owner,displayJsplDate(po.date),po.terms,'Total '+poRows.reduce((a,r)=>a+r.price*r.quantity,0).toFixed(2)].filter(Boolean).join(' · ');
     return <><Text style={S.title}>{po.reference} · {po.supplier}</Text><Text>{details}</Text><Button title="Print supplier PO" onPress={()=>printStockSheet(reportHTML('Purchase Order '+po.reference,cols,rows,details),setError)}/>
     <StockReport title={po.reference} rows={poRows} columns={poCols.slice(3)}/>
-    {admin&&poRows.filter(r=>r.bo_id&&r.kind!=='repair'&&!r.trip_id&&r.to_collect>0&&r.status==='approved').map(r=><Button key={r.id} title={'Arrange collection · '+r.item+' × '+r.to_collect} onPress={()=>open('planCollection',r.id)}/>)}</>;
+    {admin&&poRows.filter(r=>r.bo_id&&r.kind!=='repair'&&!r.trip_id&&r.to_collect>0&&r.status==='approved').map(r=><Button key={r.id} title={'Arrange collection · '+r.item+' × '+r.to_collect} onPress={()=>open('planCollection',r.id)}/>)}
+    {admin&&poRows.filter(r=>r.bo_id&&r.status==='approved'&&!r.paid&&!r.trip_id&&r.to_collect>0).map(r=><Button key={r.id} title={'Cancel uncollected balance · '+r.item} onPress={()=>open('cancelPO',r.id)}/>)}</>;
    }
    if(panel.kind==='repair'&&repair)return <><Text style={S.title}>{repair.ref} · {repair.item}</Text><Text>{ref(repair.job_number)} · {repair.destination} · {repair.supplier} · {repair.stage}</Text>
     {!repair.closed&&<View style={S.row}><Button title="Job Card / supplier quote" onPress={()=>goto('/job-requirements',{line:repair.key})}/>
@@ -123,7 +131,7 @@ export default function Buying(){
   const allocations=parts.filter(p=>p.reserved>0||p.quantity-p.issued-(p.cancelled_quantity??0)>0);
   return <StockReport<typeof allocations[number]> title="Outstanding allocations" rows={allocations} columns={[link<typeof allocations[number]>('job','Job Card',r=>ref(r.number),r=>goto('/job-cards',{card:r.card,view:'outstanding'})),col('item','Item',r=>r.item_name,210),col('dest','Issue to asset / trace',r=>r.asset,190),col('owner','Stock owner',r=>r.owner_code),col('request','Required',r=>r.quantity),col('reserved','Reserved',r=>r.reserved),col('stock','Available',r=>r.available),col('issued','Issued',r=>r.issued),link('reassign','Reallocation',r=>parts.some(s=>s.card!==r.card&&s.owner_code===r.owner_code&&s.item_code===r.item_code&&s.reserved>0)&&r.quantity-r.issued-r.reserved-(r.cancelled_quantity??0)>0?'Request stock':'',r=>open('move',r.part_id))]}/>;
  }
- const panelTitles={direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
+ const panelTitles={direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',cancelBO:'Cancel unused BO balance',cancelPO:'Cancel uncollected PO balance',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
  return <ScrollView contentContainerStyle={S.page}><StockV2Header title={panel?panelTitles[panel.kind]:'Buying'} {...(panel?{backLabel:'← '+view,onStock:()=>{if(!busy){setPanel(null);if(params.bo)router.setParams({bo:''})}}}:{dashboard:true,allowMain:desk?.access.can_main})}/>
  {!panel&&desk&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:width>=701?'nowrap':'wrap',alignItems:'stretch',gap:5}}>{tabs.map(t=><Pressable accessibilityRole="tab" accessibilityLabel={t} accessibilityState={{selected:t===view}} key={t} disabled={busy} onPress={()=>selected(t)} style={{flexGrow:1,flexBasis:width>=701?0:125,minWidth:0,paddingHorizontal:3,paddingVertical:12,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.primaryDark,borderRadius:7,backgroundColor:t===view?C.primaryDark:C.surface}}><Text style={{textAlign:'center',fontSize:narrowDesk?11:14,fontWeight:'700',color:t===view?'white':C.primaryDark}}>{narrowDesk&&t==='Authorisations'?'Authori\u00adsations':t}{counts[t]!=null?' ('+counts[t]+')':''}</Text></Pressable>)}</View>}
  {!!error&&<View style={S.row}><Text style={S.error}>{error}</Text><Button title="Refresh" onPress={()=>{setError('');void load().catch(e=>setError(e.message));}}/></View>}{!!notice&&<Text style={S.success}>{notice}</Text>}{content()}</ScrollView>;

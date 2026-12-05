@@ -4,7 +4,7 @@ import {stockUUID} from '@/utils/stock-workflow';
 
 export type Option = {id:string;label:string};
 export type BuyingLine = {id:string;number:number;origin:'job'|'direct';status:string;version:number;owner:string;supplier:string;
-  position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;date:string;reason:string|null};
+  position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;cancelled:number;date:string;reason:string|null};
 export type PurchaseLine = {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
   quantity:number;price:number;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
   released:number;bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
