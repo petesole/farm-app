@@ -1,7 +1,7 @@
 import {available,type IssueCompany} from '@/utils/spray-allocation';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
-import {StockLineTable} from '@/components/jspl/StockLineTable';
+import {isChemical,isFertilizer,hasStockMeasure,stockMeasure,concentrationUnit,displayConcentration} from '@/supabase/functions/_shared/stock-product-measures';
 import {StockProductEditor} from '@/components/jspl/StockProductEditor';
 import {stockRequest} from '@/utils/stock-workflow';
 import {Equipment,equipmentIssueKind,requiresLubricantJobCard,eligibleEquipment,validEquipmentDestination} from "@/utils/equipment-fuel";
@@ -28,7 +28,7 @@ import { supabase } from "../../../supabase";
 const endpoint=stockV2Endpoint;
 type ChemicalActive={name:string;amount:string;unit:"g/L"|"g/kg"};
 type ChemicalActiveRow={item_code:string;active_name:string;concentration:number;concentration_unit:"g/L"|"g/kg"};
-type Item={owner_quantities?:Record<string,number>;item_code:string;item_name:string;base_unit:string;active:boolean;opening_heyshott_quantity:number|null;opening_ao_quantity:number|null;historical_unit_cost:number|null;quantity:number;ao_quantity:number;input_type:string|null;input_category:string|null;active_ingredient:string|null;last_purchase_price:number|null;weighted_average_price:number|null;last_purchase_supplier:string|null};
+type Item={is_foliar?:boolean;item_code:string;item_name:string;base_unit:string;active:boolean;opening_heyshott_quantity:number|null;opening_ao_quantity:number|null;historical_unit_cost:number|null;quantity:number;ao_quantity:number;input_type:string|null;input_category:string|null;active_ingredient:string|null;last_purchase_price:number|null;weighted_average_price:number|null;last_purchase_supplier:string|null};
 type OrderLine={owner_code:string;contract_id:number|null;order_id:number;order_number:string;supplier_name:string;item_code:string;item_name:string;base_unit:string;ordered_quantity:number;received_quantity:number;ordered_unit_price:number|null;status:string};
 type SprayLine={owner_code:string;owner_name:string;issue_enabled:boolean;job_id:number;external_tracecode_id:number;tracecode_name:string;item_code:string;item_name:string;area_ha:number;rate_per_ha:number;planned_quantity:number;issued_quantity:number;status:string};
 type Doc={document_id:number;document_type:string;document_number:string;item_name:string;quantity:number;tracecode_name:string|null};
@@ -56,39 +56,20 @@ function Field({label,value,onChange,numeric=false,date=false}:{label:string;val
 export default function StockV2Workflow(){
  const router=useRouter();
  const routeParams=useLocalSearchParams<{operation?:string}>();
- useEffect(()=>{setTab(routeParams.operation==="Direct Issue"||routeParams.operation==="Stock Balances"||routeParams.operation==="Planned Issue"?routeParams.operation:null)},[routeParams.operation]);
+ useEffect(()=>{if(routeParams.operation==="Direct Issue"||routeParams.operation==="Stock Balances")setTab(routeParams.operation)},[routeParams.operation]);
  const [workflow,setWorkflow]=useState<WorkflowContext|null>(null);
  useFocusEffect(useCallback(()=>{void stockContext().then(setWorkflow).catch(e=>setStatus(e.message));void refresh(false);},[]));
  const {width,height}=useWindowDimensions();
  const watermarkSize=Math.min(650,Math.max(240,width-48),Math.max(240,height-48));
  const [tab,setTab]=useState<Tab|null>(null),[snapshot,setSnapshot]=useState<Snapshot|null>(null);
  const [chemicalActives,setChemicalActives]=useState<Record<string,ChemicalActive[]>>({});
- const [activeItem,setActiveItem]=useState<Item|null>(null);
- const [productEditor,setProductEditor]=useState<{product:any}|null>(null);
- const editProduct=async(p:Item)=>{try{const catalog=await stockRequest('?product_catalog=1');const product=catalog.items.find((x:any)=>x.item_code===p.item_code);if(!product)throw Error('Product not found');setProductEditor({product})}catch(e){setStatus((e as Error).message)}};
- const [activeRows,setActiveRows]=useState<ChemicalActive[]>([]);
- const [activeSaving,setActiveSaving]=useState(false),[activeError,setActiveError]=useState("");
+ const [canEditDetails,setCanEditDetails]=useState(false);
+ const [productEditor,setProductEditor]=useState<{product:any;detailsOnly:boolean}|null>(null);
+ const editProduct=async(p:Item,detailsOnly=false)=>{try{const catalog=await stockRequest('?product_catalog=1');const product=catalog.items.find((x:any)=>x.item_code===p.item_code);if(!product)throw Error('Product not found');setProductEditor({product,detailsOnly})}catch(e){setStatus((e as Error).message)}};
  const [activesReady,setActivesReady]=useState(false);
- const isChemical=(p:Item)=>/chemic|herbicide|fungicide|insecticide|pesticide|spray chemical/i.test((p.input_type??"")+" "+(p.input_category??""));
  const hasStock=(p:Item)=>p.quantity>0||p.ao_quantity>0;
- const activeComplete=(p:Item)=>{const a=chemicalActives[p.item_code]??[];return a.length>0&&a.every(x=>x.name.trim()&&Number.isFinite(Number(x.amount))&&Number(x.amount)>0&&["g/L","g/kg"].includes(x.unit))};
- const activeMissing=(p:Item)=>isChemical(p)&&hasStock(p)&&!activeComplete(p);
- const openActive=(p:Item)=>{setActiveItem(p);setActiveRows(chemicalActives[p.item_code]?.map(x=>({...x}))??[{name:"",amount:"",unit:p.base_unit.toLowerCase().includes("kg")?"g/kg":"g/L"}]);setActiveError("")};
- const saveActive=async()=>{
-  if(!activeItem||activeSaving)return;
-  if(!activeRows.length||activeRows.some(a=>!a.name.trim()||!Number.isFinite(Number(a.amount))||Number(a.amount)<=0)||new Set(activeRows.map(a=>a.name.trim().toLowerCase())).size!==activeRows.length){setActiveError("Enter a unique name and positive concentration for each active.");return}
-  setActiveSaving(true);setActiveError("");
-  try{
-   const response=await fetch(endpoint+"?chemical_actives=1",{method:"POST",headers:{authorization:"Bearer "+await token(),"content-type":"application/json"},body:JSON.stringify({item_code:activeItem.item_code,actives:activeRows})});
-   const result=await response.json();if(!response.ok||!result.saved)throw Error(result.error||"Save not confirmed");
-   const check=await fetch(endpoint+"?chemical_actives=1",{headers:{authorization:"Bearer "+await token()}});
-   const actual=await check.json();if(!check.ok||!Array.isArray(actual.rows))throw Error("Saved but refresh not confirmed. Reopen the balance screen.");
-   const mapped:Record<string,ChemicalActive[]>={};
-   (actual.rows as ChemicalActiveRow[]).forEach(a=>(mapped[a.item_code]??=[]).push({name:a.active_name,amount:String(a.concentration),unit:a.concentration_unit}));
-   setChemicalActives(mapped);setActiveItem(null);setActiveRows([]);
-  }catch(e){setActiveError(e instanceof Error?e.message:String(e))}finally{setActiveSaving(false)}
- };
-
+ const activeComplete=(p:Item)=>{const a=chemicalActives[p.item_code]??[];return a.length>0&&a.every(x=>x.name.trim()&&Number.isFinite(Number(x.amount))&&Number(x.amount)>0&&x.unit===concentrationUnit(stockMeasure(p.base_unit)))};
+ const activeMissing=(p:Item)=>(isChemical(p.input_type)||(isFertilizer(p.input_type)&&p.is_foliar===true))&&hasStock(p)&&!activeComplete(p);
  const [equipment,setEquipment]=useState<Equipment[]>([]),[equipmentError,setEquipmentError]=useState("");
  const [traces,setTraces]=useState<Trace[]>([]),[crops,setCrops]=useState<Crop[]>([]);
  const [owners,setOwners]=useState<{owner_code:string;owner_name:string;active:boolean;po_requires_contract:boolean;allow_direct_grv:boolean;po_required_for_grv:boolean;default_contract_id:number|null}[]>([]);
@@ -123,7 +104,7 @@ export default function StockV2Workflow(){
   if(!activeResponse.ok||!Array.isArray(activeResult.rows))throw Error(activeResult.error||"Unable to load chemical active data");
   const activeMap:Record<string,ChemicalActive[]>={};
   (activeResult.rows as ChemicalActiveRow[]).forEach(a=>(activeMap[a.item_code]??=[]).push({name:a.active_name,amount:String(a.concentration),unit:a.concentration_unit}));
-  setChemicalActives(activeMap);setActivesReady(!activeResult.unavailable);
+  setCanEditDetails(activeResult.can_edit_balance_details===true);setChemicalActives(activeMap);setActivesReady(!activeResult.unavailable);
  }catch(e){setStatus(e instanceof Error?e.message:String(e))}finally{if(show)setBusy(false)}};
  useEffect(()=>{(async()=>{
   const [t,c]=await Promise.all([
@@ -153,17 +134,8 @@ export default function StockV2Workflow(){
  const showEquipmentColumn=tab==="Direct Issue"&&lines.some(l=>!!equipmentIssueKind(products.find(p=>p.item_code===l.item_code)));
  const showOtherColumn=showEquipmentColumn&&lines.some(l=>l.equipment_id==="other");
  const missingActiveCount=activesReady?products.filter(activeMissing).length:0;
- const activeDescription=(p:Item)=>chemicalActives[p.item_code]?.map(a=>a.name+" "+a.amount+" "+a.unit).join(" + ")||"—";
- const issueStock=(p?:Item)=>available(p,ownerCode);
- const directInputs=products.filter(p=>p.active&&!requiresLubricantJobCard(p)&&equipmentIssueKind(p)!=='DIESEL');
- const issueType=(p:Item)=>p.input_type?.trim()||'Unclassified';
- const availableInputs=(line:Line)=>directInputs.filter(p=>!lines.some(l=>l.id!==line.id&&l.item_code===p.item_code));
- const changeIssueType=(line:Line,type:string)=>{
-  const product=products.find(p=>p.item_code===line.item_code);
-  if(product&&type&&issueType(product)!==type)setLines(rows=>rows.map(l=>l.id===line.id?{...emptyLine(l.id),input_type:type}:l));
-  else changeLine(line.id,'input_type',type);
-  setPickerLine(null);resetEdit();
- };
+ const activeDescription=(p:Item)=>chemicalActives[p.item_code]?.map(a=>a.name+" "+a.amount+" "+displayConcentration(a.unit)).join(" + ")||"—";
+ const issueStock=(p?:Item)=>{const n=Number(ownerCode==="AO"?p?.ao_quantity:p?.quantity);return Number.isFinite(n)?Math.max(0,n):0};
  const stockLabel=(p:Item)=>issueStock(p).toLocaleString("en-GB",{minimumFractionDigits:3,maximumFractionDigits:3})+" "+p.base_unit;
  const inputTypes=[...new Set(products.filter(p=>(!categoryFilter||p.input_category===categoryFilter)&&(stockFilter==="all"||(stockFilter==="stock"?(p.quantity>0||p.ao_quantity>0):(p.quantity<=0&&p.ao_quantity<=0)))).map(x=>x.input_type).filter((x):x is string=>!!x))].sort();
  const inputCategories=[...new Set(products.filter(p=>(!typeFilter||p.input_type===typeFilter)&&(stockFilter==="all"||(stockFilter==="stock"?(p.quantity>0||p.ao_quantity>0):(p.quantity<=0&&p.ao_quantity<=0)))).map(x=>x.input_category).filter((x):x is string=>!!x))].sort();
@@ -293,7 +265,7 @@ export default function StockV2Workflow(){
   {status?<View style={styles.notice}><ThemedText>{status}</ThemedText></View>:null}
   {latestIssueDocument&&tab===null?<Pressable style={styles.submit} onPress={()=>router.push({pathname:"/stock-v2-issue-slip",params:{documentId:String(latestIssueDocument)}})}><ThemedText style={styles.submitText}>Print Latest Issue Slip</ThemedText></Pressable>:null}
   {tab===null?null:tab==="Stock Balances"?<View style={styles.sheet}>
-   {workflow?.access.is_stock||workflow?.access.is_admin?<Pressable style={styles.add} onPress={()=>setProductEditor({product:null})}><ThemedText>+ New Product</ThemedText></Pressable>:null}
+   {workflow?.access.is_stock||workflow?.access.is_admin?<Pressable style={styles.add} onPress={()=>setProductEditor({product:null,detailsOnly:false})}><ThemedText>+ New Product</ThemedText></Pressable>:null}
    {header("STOCK BALANCES",["Stock Owners: JS / AO","Warehouse: Stores"])}
    <View style={styles.filters}>
     <StockSelect label="Stock status" value={stockFilter} options={[{id:'stock',label:'In Stock'},{id:'none',label:'No Stock'},{id:'all',label:'All'}]} onChange={v=>{setStockFilter(v as 'stock'|'none'|'all');setTypeFilter('');setCategoryFilter('')}}/>
@@ -301,18 +273,18 @@ export default function StockV2Workflow(){
     {menu("balanceCategory",categoryFilter||"All input categories",[{label:"All input categories",value:"all",onSelect:()=>setCategoryFilter("")},...inputCategories.map(x=>({label:x,value:x,onSelect:()=>{setCategoryFilter(x);setTypeFilter("")}}))],true)}
    </View>
    {!activesReady?<ThemedText style={{color:"#be2525",fontWeight:"700"}}>Active ingredient register is not installed yet; complete the database migration first.</ThemedText>:null}
-   {missingActiveCount>0?<ThemedText style={{color:"#be2525",fontWeight:"700"}}>({missingActiveCount}) chemical products missing active details</ThemedText>:null}
+   {missingActiveCount>0?<ThemedText style={{color:"#be2525",fontWeight:"700"}}>({missingActiveCount}) products missing active ingredient details</ThemedText>:null}
    <StockReport compact title="Stock Balances" rows={balanceRows} highlightRow={activeMissing}
     columns={[
       {key:"item",title:"Product",width:240,value:x=>x.item_name},
+      {key:"active_action",title:"Unit / Ingredients",width:145,filterable:false,value:x=>canEditDetails&&hasStockMeasure(x.input_type)?"Edit Details":"—",onPress:x=>canEditDetails&&hasStockMeasure(x.input_type)&&void editProduct(x,true)},
+      {key:"unit",title:"Unit",width:75,value:x=>(hasStockMeasure(x.input_type)&&stockMeasure(x.base_unit))||x.base_unit},
       {key:"ai",title:"Active Ingredient",width:250,value:x=>activeDescription(x)},
       {key:"js_qty",title:"JS On Hand",kind:"number",width:110,value:x=>x.quantity},
       {key:"js_mov",title:"JS Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"JS",returnTo:stockLocation('/stock-test',{operation:'Stock Balances'})}})},
       {key:"ao_qty",title:"AO On Hand",kind:"number",width:110,value:x=>x.ao_quantity},
-      {key:"ao_mov",title:"AO Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"AO",returnTo:stockLocation('/stock-test',{operation:'Stock Balances'})}})},
-      {key:"unit",title:"Unit",width:75,value:x=>x.base_unit},
+      {key:"ao_mov",title:"AO Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"AO"}})},
       {key:"edit_product",title:"Product Details",width:120,filterable:false,value:()=>workflow?.access.is_admin?'Edit Product':'—',onPress:x=>workflow?.access.is_admin&&void editProduct(x)},
-      {key:"active_action",title:"Active Details",width:120,filterable:false,value:x=>isChemical(x)?(chemicalActives[x.item_code]?.length?"Edit Active":"Add Active"):"—",onPress:x=>isChemical(x)&&openActive(x)},
       {key:"last",title:"JS Last Purchase Price",kind:"number",width:160,value:x=>x.last_purchase_price},
       {key:"supplier",title:"JS Last Purchase Supplier",width:210,value:x=>x.last_purchase_supplier||"—"},
       {key:"avg",title:"JS Weighted Avg Price*",kind:"number",width:170,value:x=>x.weighted_average_price}
@@ -385,29 +357,8 @@ export default function StockV2Workflow(){
   <View style={styles.footer}><Pressable onPress={()=>setConfirmed(x=>!x)} style={styles.confirm}><ThemedText>{confirmed?"☑":"☐"} Confirm transaction</ThemedText></Pressable><Pressable disabled={!valid||!confirmed||busy} onPress={submit} style={[styles.submit,(!valid||!confirmed||busy)&&styles.off]}><ThemedText style={styles.submitText}>{busy?"Posting…":tab==="POs Outstanding"?(receiptMode==="dnote"?"Post DNote":"Post Invoice GRV"):"Post "+tab}</ThemedText></Pressable></View>
    {!valid?<ThemedText style={styles.alert}>Complete the required fields, product and positive quantities before posting.</ThemedText>:null}</>:<ThemedText style={styles.muted}>Select Stock Owner and Contract first, then supplier or outstanding PO.</ThemedText>}
   </View>}
- {productEditor?<StockProductEditor product={productEditor.product} onCancel={()=>setProductEditor(null)} onSaved={async product=>{const data=await stockRequest();if(!data.items?.some((p:any)=>p.item_code===product.item_code))throw Error('Product saved; list refresh not confirmed. Verify Save to return.');setSnapshot(data);const actual=await stockRequest('?chemical_actives=1');const mapped:Record<string,ChemicalActive[]>={};(actual.rows as ChemicalActiveRow[]).forEach(a=>(mapped[a.item_code]??=[]).push({name:a.active_name,amount:String(a.concentration),unit:a.concentration_unit}));setChemicalActives(mapped);setStockFilter('all');setTypeFilter('');setCategoryFilter('');setProductEditor(null)}}/>:null}
- <Modal visible={!!activeItem} transparent animationType="fade" onRequestClose={()=>!activeSaving&&setActiveItem(null)}>
-   <View style={{flex:1,backgroundColor:"rgba(0,0,0,0.5)",justifyContent:"center",padding:20}}>
-    <View style={{backgroundColor:"#fff",borderRadius:10,padding:18,maxWidth:660,width:"100%",alignSelf:"center",maxHeight:"85%"}}>
-     <ThemedText style={{fontSize:19,fontWeight:"700",marginBottom:12}}>Active Ingredients — {activeItem?.item_name}</ThemedText>
-     <ScrollView keyboardShouldPersistTaps="handled">
-      <StockLineTable columns={[{label:'Unit',width:84},{label:'Active Ingredient',width:170,grow:2},{label:'Quantity (g)',width:110,grow:1},{label:'',width:70}]} rows={activeRows.map((a,i)=>({key:i,cells:[
-        <JsplSearchCombo label={"Unit "+(i+1)} hideLabel selector="product" value={a.unit} options={[{id:"g/L",label:"L"},{id:"g/kg",label:"kg"}]} disabled={activeSaving} onChange={unit=>setActiveRows(old=>old.map((x,j)=>j===i?{...x,unit:unit==="g/kg"?"g/kg":"g/L"}:x))}/>,
-        <JsplSearchCombo label={"Active ingredient "+(i+1)} hideLabel selector="product" value={a.name} disabled={activeSaving} options={[...new Set([...Object.values(chemicalActives).flat().map(x=>x.name),...activeRows.map(x=>x.name)].filter(Boolean))].sort().map(name=>({id:name,label:name}))} onChange={name=>setActiveRows(old=>old.map((x,j)=>j===i?{...x,name:String(name??'')}:x))} onCreate={name=>{if(name)setActiveRows(old=>old.map((x,j)=>j===i?{...x,name}:x))}} createLabel="+ Add New Active Ingredient"/>,
-        <TextInput accessibilityLabel={"Quantity (g) "+(i+1)} placeholder="Quantity (g)" keyboardType="decimal-pad" value={a.amount} editable={!activeSaving} onChangeText={amount=>setActiveRows(old=>old.map((x,j)=>j===i?{...x,amount}:x))} style={styles.tableInput}/>,
-        <Pressable style={{minHeight:jsplSizes.inputHeight+2,justifyContent:"center"}} accessibilityLabel={"Remove active "+(i+1)} onPress={()=>setActiveRows(old=>old.filter((_,j)=>j!==i))}><ThemedText style={{color:"#b31b1b"}}>Remove</ThemedText></Pressable>,
-      ]}))}/>
-      <ThemedText style={{marginBottom:12}}>L = grams per litre (g/L). kg = grams per kilogram (g/kg).</ThemedText>
-      <Pressable onPress={()=>setActiveRows(old=>[...old,{name:"",amount:"",unit:activeItem?.base_unit.toLowerCase().includes("kg")?"g/kg":"g/L"}])} style={{padding:11,alignSelf:"flex-start",backgroundColor:"#e5eee7",borderRadius:5}}><ThemedText>+ Add Another Active</ThemedText></Pressable>
-      {activeError?<ThemedText style={{color:"#be2525",marginTop:12}}>{activeError}</ThemedText>:null}
-     </ScrollView>
-     <View style={{flexDirection:"row",justifyContent:"flex-end",gap:12,marginTop:16}}>
-      <Pressable disabled={activeSaving} onPress={()=>setActiveItem(null)} style={{padding:12}}><ThemedText>Cancel</ThemedText></Pressable>
-      <Pressable disabled={activeSaving} onPress={()=>void saveActive()} style={{padding:12,backgroundColor:"#145b35",borderRadius:5,opacity:activeSaving?0.5:1}}><ThemedText style={{color:"#fff",fontWeight:"700"}}>{activeSaving?"Saving…":"Save Active Details"}</ThemedText></Pressable>
-     </View>
-    </View>
-   </View>
-  </Modal>
+ {productEditor?<StockProductEditor product={productEditor.product} detailsOnly={productEditor.detailsOnly} onCancel={()=>setProductEditor(null)} onSaved={async product=>{const data=await stockRequest();if(!data.items?.some((p:any)=>p.item_code===product.item_code))throw Error('Product saved; list refresh not confirmed. Verify Save to return.');setSnapshot(data);const actual=await stockRequest('?chemical_actives=1');const mapped:Record<string,ChemicalActive[]>={};(actual.rows as ChemicalActiveRow[]).forEach(a=>(mapped[a.item_code]??=[]).push({name:a.active_name,amount:String(a.concentration),unit:a.concentration_unit}));setChemicalActives(mapped);if(!productEditor.detailsOnly){setStockFilter('all');setTypeFilter('');setCategoryFilter('')}setProductEditor(null)}}/>:null}
+
  </ScrollView></ThemedView>
 }
 const styles=StyleSheet.create({

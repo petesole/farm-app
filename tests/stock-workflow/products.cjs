@@ -17,7 +17,7 @@ module.exports=async function testProducts(db,admin,stock){
  r=await clerk('',{...body,operation_id:uuid(),payload:{...product,item_name:'Renamed Chemical'}});check(r.status===403,'Clerk cannot rename existing master data');
  const renamed=await api('',{...body,operation_id:uuid(),payload:{...product,item_name:'Renamed Chemical',pastel_stock_code:'UPDATED'}});check(renamed.status===200&&renamed.body.result.product.item_code===product.item_code,'Admin rename preserves product identity and updates optional Pastel code');
  r=await api('',{...body,operation_id:uuid(),payload:{...product,item_name:'Stale Edit'}});check(r.status===400&&/changed since/.test(r.body.error),'Stale edit rejected without overwriting a newer save');
- r=await api('',{...body,operation_id:uuid(),payload:{...renamed.body.result.product,base_unit:'kg'}});check(r.status===400&&/units/.test(r.body.error),'Existing stock unit cannot silently change');
+ r=await api('',{...body,operation_id:uuid(),payload:{...renamed.body.result.product,base_unit:'kg'}});check(r.status===400&&/concentration/.test(r.body.error),'A change of stock unit requires a matching concentration unit');
  r=await clerk('',{action:'product_save',operation_id:uuid(),payload:{item_name:'New Seed',input_type:'Seed',input_category:'Seed',base_unit:'kg',pastel_stock_code:'SD-1',actives:[]}});check(r.status===200&&r.body.result.product.pastel_stock_code==='SD-1','Non-chemical product accepts Pastel code without actives');
  check(Number(await scalar('select count(*) from stock_v2.product_audit'))===3,'Successful creates and edit have audit records; failures do not');
  check(await scalar('select count(*) from stock_v2.movement')===before,'Product editing and rejected saves preserve inventory');

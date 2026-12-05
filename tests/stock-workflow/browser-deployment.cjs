@@ -6,6 +6,10 @@ const root=path.resolve(__dirname,'../..');
   // Reproduce the hosted Stock backend without the separately staged phone feature.
   for(const name of ['drafts/stock_approval_workflow.sql','drafts/stock_audit_rectification.sql','drafts/combined_stocktake.sql','drafts/stocktake_print_permissions.sql','drafts/stock_operator_role.sql','migrations/20261113145707_stock_adjustment_report.sql','drafts/dated_adjustment_reconciliation.sql','migrations/20261114060000_item_active_ingredients.sql','migrations/20261114060001_spray_similar_actives.sql'])await db.exec(fs.readFileSync(root+'/supabase/'+name,'utf8'));
   await require('./equipment-fuel.cjs').equipmentSchema(db);
+  const folder=path.join(root,'supabase/migrations');
+  await db.exec(fs.readFileSync(path.join(folder,'20261117044313_stock_product_catalogue.sql'),'utf8'));
+  const detailsMigration=fs.readdirSync(folder).find(f=>f.endsWith('_stock_balance_product_details.sql'));
+  await db.exec(fs.readFileSync(path.join(folder,detailsMigration),'utf8'));
   const actor=randomUUID();await db.query("insert into auth.users(id,email) values($1,'deployment@test');",[actor]);await db.query("insert into public.app_user_role(user_id,role_name) values($1,'admin')",[actor]);
   await db.exec("insert into stock_v2.owner(owner_code,owner_name) values('TEST_JS','HS'),('TEST_AO','AO');insert into stock_v2.location(location_code,location_name) values('TEST_WH','Test store')");
   const api=edge(db,'stock-v2-demo-workflow',actor);
