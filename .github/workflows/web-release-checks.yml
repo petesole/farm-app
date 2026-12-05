@@ -94,9 +94,11 @@ jobs:
           const site='jspl-farmingmain.expo.app';
           const ref='https://jspl-farmingmain--94be334a37.expo.app';
           const entry = html => html.match(/entry-[a-f0-9]{32}\.js/i)?.[0];
-          const expected=entry(await (await fetch(ref)).text());
+          const reference=await fetch(ref,{headers:{'Accept-Encoding':'identity'}});
+          const referenceTag=reference.headers.get('etag');
+          const expected=entry(await reference.text());
           if (!expected) throw Error('Cannot determine reference entry');
-          const request={type:'http',target:site,locations:[{country:'ZW',limit:2}],measurementOptions:{protocol:'HTTPS',request:{method:'GET',path:'/'}}};
+          const request={type:'http',target:site,locations:[{country:'ZW',limit:2}],measurementOptions:{protocol:'HTTPS',request:{method:'GET',path:'/',headers:{Range:'bytes=-4096','Accept-Encoding':'identity'}}}};
           async function measure(body) {
             const response=await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
             return response.json();
@@ -117,9 +119,11 @@ jobs:
             let checked=0;
             for(const {probe,result} of measurement.results){
               const bundle=entry(result.rawBody||'');
-              console.log(JSON.stringify({country:probe.country,city:probe.city,network:probe.network,status:result.statusCode,entry:bundle,edge:result.headers?.['cf-ray']}));
-              if(result.statusCode!==200 || !bundle) throw Error('Cannot verify regional homepage');
-              if(bundle!==expected) throw Error('Regional homepage differs from promoted deployment');
+              const gotTag=result.headers?.etag;
+              console.log(JSON.stringify({country:probe.country,city:probe.city,network:probe.network,status:result.statusCode,entry:bundle,edge:result.headers?.['cf-ray'],gotTag,referenceTag,range:result.headers?.['content-range'],bodyLength:result.rawBody?.length,tail:result.rawBody?.slice(-180)}));
+              if (![200,206].includes(result.statusCode)) throw Error('Regional HTTP error');
+              if (bundle && bundle!==expected) throw Error('Regional homepage differs from promoted deployment');
+              if (!bundle && (!gotTag || gotTag!==referenceTag)) throw Error('Cannot identify the regional copy');
               checked++;
             }
             if(!checked) throw Error('No regional probe returned a homepage');
