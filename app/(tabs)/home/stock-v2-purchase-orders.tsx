@@ -125,7 +125,7 @@ export default function PurchaseOrders(){
  const selectedOwner=setup.owners?.find((o:any)=>o.owner_code===owner);
  const change=(n:number,key:keyof Line,v:string)=>setLines(ls=>ls.map((l,i)=>i===n?{...l,[key]:v}:l));
  const orderListLocation=stockLocation('/stock-v2-purchase-orders',{from:params.from,status:filter,returnTo:params.returnTo,job:params.job,owner:params.owner,fromSpray:params.fromSpray});
- const docs=(context?.documents??[]).filter(d=>d.kind==='po'&&(filter==='all'||d.status===filter));
+ const docs=(context?.documents??[]).filter(d=>!d.payload.buying_order&&d.kind==='po'&&(filter==='all'||d.status===filter));
  return <ScrollView contentContainerStyle={S.page}>{!editor&&!cancelling?<StockV2Header title="Purchase Orders"
  onRefresh={()=>void load()}/>:null}
  <Text style={S.text}>Buyer, Stores or Admin can raise a purchase order. Admin authorises it for receiving.</Text>

@@ -1,0 +1,19 @@
+name: Publish Buying to development
+on:
+  push:
+    branches: ['development']
+    paths:
+      - 'app/(tabs)/buying.tsx'
+      - 'app/job-requirements.tsx'
+      - 'app/job-order-receiving.tsx'
+      - 'components/jspl/Buying*.tsx'
+      - 'utils/buying-desk.ts'
+      - '.eas/workflows/buying-development.yml'
+jobs:
+  publish_development:
+    name: Publish the development site
+    type: deploy
+    environment: development
+    params:
+      alias: development
+      prod: false

@@ -14,8 +14,14 @@ export type TownTrip = {id:string;number:number;date:string;version:number;close
   lines:{line:number;po:number;reference:string;supplier:string;item:string;quantity:number;basis:string;price:number;collected:number|null}[];
   repairs:{repair:number;item:string;supplier:string;movement:string;outcome:string|null;po:number|null;reference:string|null}[];
   payments:{po:number;amount:number;reference:string|null}[]};
+export type JobNote={receipt:string;request_number:number;note:string;supplier:string;owner:string;received:string;line:number;job_number:number;destination:string;item:string;kind:string;available:number;price:number};
+export type StockHint={code:string;owner:string;free:number;held:{job:number;destination:string;quantity:number}[]};
+export function stockHint(rows:StockHint[],code:string|undefined,owner:string|null){
+ const matches=rows.filter(r=>r.code===code&&(!owner||r.owner===owner));
+ return matches.flatMap(r=>[...(r.free>0?[r.owner+' · '+r.free+' available in stock']:[]),...r.held.map(h=>r.owner+' · '+h.quantity+' reserved for '+h.destination+' (JC-'+h.job+')')]).join(' / ');
+}
 export type Desk = {access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
-  trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[]};
+  trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
   const {data,error}=await supabase.rpc('jspl_buying_desk',{p_command:command,p_payload:payload,p_operation:operation??null});

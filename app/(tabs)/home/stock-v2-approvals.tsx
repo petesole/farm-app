@@ -66,7 +66,7 @@ export default function Approvals(){
  }
  const postCount=async(t:any)=>{setBusy(true);setError('');try{await stockMutation('stocktake-approval',{action:'stocktake_post',take_id:t.take_id,owner_code:t.owner_code,location_code:t.location_code,adjustments:(t.lines??[]).filter((l:any)=>Number(l.counted_quantity)!==Number(l.system_quantity)).map((l:any)=>({item_code:l.item_code,delta:Number(l.counted_quantity)-Number(l.system_quantity)}))});await load();setNotice('Count approved and stock adjustment posted');}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
 
- const pending=(context?.documents??[]).filter(d=>d.status==='pending'&&(kind==='all'||d.kind===kind));
+ const pending=(context?.documents??[]).filter(d=>!d.payload.buying_order&&d.status==='pending'&&(kind==='all'||d.kind===kind));
  const poQueue=kind==='po';
  return <ScrollView ref={scroll} contentContainerStyle={S.page}>
    <StockV2Header title={poQueue?'Approve Purchase Orders':kind==='receipt'?'Verify Receipts':'Awaiting Approval'} onRefresh={()=>void load()}/>

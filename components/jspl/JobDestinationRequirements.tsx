@@ -1,3 +1,4 @@
+import {router} from 'expo-router';
 import {useEffect,useState} from 'react';
 import {Modal,ScrollView,Text,View} from 'react-native';
 import {StockLineTable} from './StockLineTable';
@@ -37,8 +38,8 @@ export function JobDestinationRequirements({destination,lines,onEdit,canEdit}:{d
  {!lines.query?<Text style={S.muted}>Choose an asset or trace to see its outstanding lines.</Text>:
  lines.error?<><Text style={S.error}>{lines.error}</Text><Button title="Reload outstanding lines" onPress={lines.refresh}/></>:
  !lines.ready?<Text>Loading outstanding lines…</Text>:!lines.rows.length?<Text>No outstanding requirements.</Text>:
- <StockLineTable columns={[{label:'Job Card',width:76},{label:'Item',width:140,grow:1},{label:'Qty',width:50},{label:'Status',width:137},{label:'Supplier',width:110},{label:'Unit price',width:78},{label:'PO',width:96},{label:'',width:83}]}
- rows={lines.rows.map((r,i)=>({key:r.key+'-'+i,cells:[<Text>JC-{r.job_number}</Text>,<Text>{r.ref?r.ref+' · ':''}{r.description}</Text>,<Text>{Number(r.qty)}</Text>,<Text>{r.po&&r.stage!=='Awaiting PO Approval'?'Approved · ':''}{r.stage}{r.trip?' · TL-'+r.trip:''}</Text>,<Text>{r.supplier||'—'}</Text>,<Text>{r.price==null?'—':Number(r.price).toFixed(2)}</Text>,<Text>{r.po||'—'}</Text>,
- r.po?<Button title="View PO" onPress={()=>setPO(r.po!)}/>:r.source&&canEdit?<Button title="Edit" onPress={()=>onEdit(r.key)}/>:null]}))}/>}
+ <StockLineTable columns={[{label:'Job Card',width:76},{label:'Item',width:140,grow:1},{label:'Qty',width:50},{label:'Status',width:137},{label:'Supplier',width:110},{label:'Unit price',width:78},{label:'BO / PO',width:108},{label:'',width:83}]}
+ rows={lines.rows.map((r,i)=>({key:r.key+'-'+i,cells:[<Text>JC-{r.job_number}</Text>,<Text>{r.ref?r.ref+' · ':''}{r.description}</Text>,<Text>{Number(r.qty)}</Text>,<Text>{r.po&&!r.po.startsWith('BO-')&&r.stage!=='Awaiting PO Approval'?'Approved · ':''}{r.stage}{r.trip?' · TL-'+r.trip:''}</Text>,<Text>{r.supplier||'—'}</Text>,<Text>{r.price==null?'—':Number(r.price).toFixed(2)}</Text>,<Text>{r.po||'—'}</Text>,
+ r.po?<Button title={r.po.startsWith('BO-')?'View BO':'View PO'} onPress={()=>r.po!.startsWith('BO-')?router.push({pathname:'/buying',params:{view:'BOs',bo:r.po!.slice(3)}}):setPO(r.po!)}/>:r.source&&canEdit?<Button title="Edit" onPress={()=>onEdit(r.key)}/>:null]}))}/>}
  {po?<JobOrderSummary reference={po} onClose={()=>setPO('')}/>:null}</View>;
 }

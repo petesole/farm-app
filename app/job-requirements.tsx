@@ -8,10 +8,10 @@ import {StockButton as Button,StockField as Field,StockDateField,StockSelect as 
 import {stockMutation,stockRequest} from '@/utils/stock-workflow';
 import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import type {ReportColumn} from '@/utils/stock-report';
-import {buyingChange} from '@/utils/buying-desk';
+import {buyingChange,StockHint,stockHint} from '@/utils/buying-desk';
 import {stockParent,stockLocation} from '@/utils/stock-navigation';
 
-type Row={key:string;job_id:string;job_number:number;card_type:string;destination:string;kind:'part'|'sample'|'repair';description:string;ref:string|null;category_name:string;part_number:string|null;
+type Row={key:string;item_code?:string;job_id:string;job_number:number;card_type:string;destination:string;kind:'part'|'sample'|'repair';description:string;ref:string|null;category_name:string;part_number:string|null;
  quantity:string;remaining:string;unit_price:string|null;supplier_id:string|null;supplier_name:string|null;owner_code:string|null;sent_on:string|null;declined_on:string|null;returned_on:string|null;verified_quantity:string;quote_ref:string|null;quote_work:string|null};
 type Option={id:string;label:string};
 type Portion={key:string;stage:string;qty:number;po:string|null;trip:number|null;invoice:string|null;receipt_date:string|null;price:number|null;supplier:string|null;source:boolean;job_id:string;job_number:number;card_type:string;destination:string;category_name:string;description:string;ref:string|null};
@@ -28,7 +28,7 @@ function status(r:Row){
  return r.supplier_id?'Ready to order':'Choose supplier';
 }
 function canOrder(r:Row){return Number(r.remaining)>0&&!r.declined_on&&!!r.supplier_id&&(r.kind==='part'||!!r.sent_on)&&(r.kind!=='repair'||(!!r.quote_ref&&r.unit_price!=null));}
-export default function JobRequirements({home=false,embedded=false,initialLine:requestedLine,onDone,outstandingCount}:{home?:boolean;embedded?:boolean;outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
+export default function JobRequirements({home=false,embedded=false,availability=[],initialLine:requestedLine,onDone,outstandingCount}:{home?:boolean;embedded?:boolean;availability?:StockHint[];outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
  const params=useLocalSearchParams<{job?:string;line?:string;from?:string;returnTo?:string}>();
  const initialLine=requestedLine??params.line;
  const [data,setData]=useState<Data>();const [scope,setScope]=useState('outstanding');
@@ -70,7 +70,7 @@ export default function JobRequirements({home=false,embedded=false,initialLine:r
   ...(scope==='outstanding'?[{key:'pick',title:'Order',width:78,filterable:false,onPress:()=>{},value:()=>''}]:[]),
   {key:'stage',title:'Status',width:180,value:r=>r.stage},{key:'quantity',title:'Qty',width:120,kind:'number',value:r=>Number(r.qty)},
   {key:'card',title:'Job Card',width:170,exportValue:true,value:r=>'JC-'+r.job_number,onPress:r=>openCard(r.job_id)},
-  {key:'po',title:'PO',width:115,filterWith:'card',exportValue:true,value:r=>r.po??'',onPress:r=>{if(r.po)setPO(r.po)}},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
+  {key:'po',title:'BO / PO',width:140,filterWith:'card',exportValue:true,value:r=>r.po??'',onPress:r=>{if(r.po?.startsWith('BO-'))router.push({pathname:'/buying',params:{view:'BOs',bo:r.po.slice(3)}});else if(r.po)setPO(r.po)}},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
   {key:'destination',title:'Asset / trace',width:170,value:r=>r.destination},{key:'item',title:'Item',width:210,value:r=>r.description},
   {key:'category',title:'Category',width:135,value:r=>r.category_name},{key:'supplier',title:'Supplier',width:160,value:r=>r.supplier??''},
   {key:'price',title:'Unit price',width:148,value:r=>r.price==null?'':Number(r.price).toFixed(2)},
@@ -109,7 +109,7 @@ export default function JobRequirements({home=false,embedded=false,initialLine:r
  {edit.kind!=='part'?<Button title={edit.sent_on?'Decline quote / request return':'Cancel unsent requirement'} disabled={busy} onPress={()=>void save('decline')}/>:null}</>:null}
  {edit.declined_on&&edit.sent_on&&!edit.returned_on&&data?.access.is_stock?<><StockDateField label="Returned on" value={date} onChange={setDate}/><Button title="Record item returned" disabled={!validDate||busy} onPress={()=>void save('return_item')}/></>:null}
  </>:initialLine?<Text style={S.muted}>{error?'':'Loading requirement…'}</Text>:review?<><StockDateField label="Order date" value={date} onChange={setDate}/>
- {[...groups].map(([groupKey,rows])=><View style={S.card} key={groupKey}><Text style={S.title}>{rows[0].supplier_name} · {selected[rows[0].key].owner||'Choose company'}</Text>{rows.map(r=><View key={r.key}><Text>JC-{r.job_number} · {r.ref??r.description} · {r.description}</Text>{r.quote_work?<Text>{r.quote_ref} · {r.quote_work}</Text>:null}
+ {[...groups].map(([groupKey,rows])=><View style={S.card} key={groupKey}><Text style={S.title}>{rows[0].supplier_name} · {selected[rows[0].key].owner||'Choose company'}</Text>{rows.map(r=><View key={r.key}><Text>JC-{r.job_number} · {r.ref??r.description} · {r.description}</Text>{!!stockHint(availability,r.item_code,selected[r.key].owner)&&<Text style={S.muted}>{stockHint(availability,r.item_code,selected[r.key].owner)}</Text>}{r.quote_work?<Text>{r.quote_ref} · {r.quote_work}</Text>:null}
  <View style={S.row}><Field label="Order quantity" numeric value={selected[r.key].qty} onChange={qty=>setSelected(old=>({...old,[r.key]:{...old[r.key],qty}}))}/>{!r.owner_code?<Select label="Purchasing company" value={selected[r.key].owner||null} options={data?.owners??[]} onChange={v=>setSelected(old=>({...old,[r.key]:{...old[r.key],owner:String(v??'')}}))}/>:null}
  <Text>{r.unit_price==null?'Price pending':'Unit price '+Number(r.unit_price).toFixed(2)}</Text></View></View>)}
  <Text>{rows.some(r=>r.unit_price==null)?'Priced subtotal':'Total'} · {rows.reduce((v,r)=>v+Number(r.unit_price??0)*Number(selected[r.key].qty),0).toFixed(2)}</Text></View>)}
