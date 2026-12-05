@@ -66,7 +66,7 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  useEffect(()=>{setOpenQty(String(Number(editableQty)));},[edit?.key,editableQty]);
  const columns=useMemo<ReportColumn<ReportRow>[]>(()=>[
   ...(scope==='outstanding'?[{key:'pick',title:'Order',width:78,filterable:false,onPress:()=>{},value:()=>''}]:[]),
-  {key:'stage',title:'Status',width:180,value:r=>r.stage},{key:'quantity',title:'Qty',width:85,kind:'number',value:r=>Number(r.qty)},
+  {key:'stage',title:'Status',width:180,value:r=>r.stage},{key:'quantity',title:'Qty',width:120,kind:'number',value:r=>Number(r.qty)},
   {key:'card',title:'Job Card',width:148,exportValue:true,value:r=>'JC-'+r.job_number,onPress:r=>openCard(r.job_id)},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
   {key:'destination',title:'Asset / trace',width:170,value:r=>r.destination},{key:'item',title:'Item',width:210,value:r=>r.description},
   {key:'category',title:'Category',width:135,value:r=>r.category_name},{key:'supplier',title:'Supplier',width:160,value:r=>r.supplier??''},
