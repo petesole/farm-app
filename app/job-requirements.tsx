@@ -29,7 +29,7 @@ function status(r:Row){
 function canOrder(r:Row){return Number(r.remaining)>0&&!r.declined_on&&!!r.supplier_id&&(r.kind==='part'||!!r.sent_on)&&(r.kind!=='repair'||(!!r.quote_ref&&r.unit_price!=null));}
 export default function JobRequirements({home=false,initialLine,onDone,outstandingCount}:{home?:boolean;outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
  const params=useLocalSearchParams<{job?:string;from?:string;returnTo?:string}>();
- const [data,setData]=useState<Data>();const [job,setJob]=useState('');const [scope,setScope]=useState('outstanding');
+ const [data,setData]=useState<Data>();const [scope,setScope]=useState('outstanding');
  const [po,setPO]=useState('');
  const [stage,setStage]=useState(''),[openQty,setOpenQty]=useState('');
  const homeParams=params.from?{from:params.from}:{};
@@ -39,15 +39,15 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  const [supplier,setSupplier]=useState(''),[price,setPrice]=useState(''),[date,setDate]=useState(today);
  const [reference,setReference]=useState(''),[work,setWork]=useState(''),[number,setNumber]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- useEffect(()=>{setJob(params.job??'')},[params.job]);
+ const linkedJob=params.job?(data?.rows.find(r=>r.job_id===params.job)??data?.progress?.find(r=>r.job_id===params.job)):undefined;
  const load=useCallback(async()=>{setData(await stockRequest('?job_requirements=1'));},[]);
  useFocusEffect(useCallback(()=>{void load().catch(e=>setError(e.message));},[load]));
  const buy=data?.access.is_buyer||data?.access.is_admin;
  const portions=useMemo<ReportRow[]>(()=>{
   const requirements=new Map((data?.rows??[]).map(r=>[r.key,r]));
   const progress=data?.progress??(data?.rows??[]).map(r=>({...r,stage:status(r),qty:Number(r.remaining),po:null,trip:null,invoice:null,receipt_date:null,price:r.unit_price==null?null:Number(r.unit_price),supplier:r.supplier_name,source:Number(r.remaining)>0}));
-  return progress.filter(p=>(!job||p.job_id===job)&&((scope==='received')===(p.stage==='Received'))).map(p=>({...p,requirement:requirements.get(p.key)}));
- },[data,job,scope]);
+  return progress.filter(p=>(scope==='received')===(p.stage==='Received')).map(p=>({...p,requirement:requirements.get(p.key)}));
+ },[data,scope]);
  const statuses=useMemo(()=>[...new Set(portions.map(p=>p.stage))].sort(),[portions]);
  useEffect(()=>{if(stage&&!statuses.includes(stage))setStage('')},[stage,statuses]);
  const visible=useMemo(()=>portions.filter(p=>!stage||p.stage===stage),[portions,stage]);
@@ -67,11 +67,12 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  const columns=useMemo<ReportColumn<ReportRow>[]>(()=>[
   ...(scope==='outstanding'?[{key:'pick',title:'Order',width:78,filterable:false,onPress:()=>{},value:()=>''}]:[]),
   {key:'stage',title:'Status',width:180,value:r=>r.stage},{key:'quantity',title:'Qty',width:120,kind:'number',value:r=>Number(r.qty)},
-  {key:'card',title:'Job Card',width:148,exportValue:true,value:r=>'JC-'+r.job_number,onPress:r=>openCard(r.job_id)},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
+  {key:'card',title:'Job Card',width:170,exportValue:true,value:r=>'JC-'+r.job_number,onPress:r=>openCard(r.job_id)},
+  {key:'po',title:'PO',width:115,filterWith:'card',exportValue:true,value:r=>r.po??'',onPress:r=>{if(r.po)setPO(r.po)}},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
   {key:'destination',title:'Asset / trace',width:170,value:r=>r.destination},{key:'item',title:'Item',width:210,value:r=>r.description},
   {key:'category',title:'Category',width:135,value:r=>r.category_name},{key:'supplier',title:'Supplier',width:160,value:r=>r.supplier??''},
   {key:'price',title:'Unit price',width:148,value:r=>r.price==null?'':Number(r.price).toFixed(2)},
-  {key:'po',title:'PO',width:115,exportValue:true,value:r=>r.po??'',onPress:r=>{if(r.po)setPO(r.po)}},{key:'trip',title:'Town list',width:110,value:r=>r.trip?'TL-'+r.trip:''},
+  {key:'trip',title:'Town list',width:110,value:r=>r.trip?'TL-'+r.trip:''},
   {key:'ref',title:'Sample / repair',width:150,value:r=>r.ref??''},
   ...(scope==='received'?[{key:'date',title:'Receipt date',width:130,value:(r:ReportRow)=>r.receipt_date?displayJsplDate(r.receipt_date):''},{key:'invoice',title:'Invoice',width:130,value:(r:ReportRow)=>r.invoice??''}]:
   [{key:'manage',title:'Details',width:100,value:(r:ReportRow)=>r.source?'Open':'',onPress:(r:ReportRow)=>{if(r.source&&r.requirement)open(r.requirement)}}])
@@ -117,9 +118,9 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  </View>
  <Select label="Show requirements" value={scope} options={[{id:'outstanding',label:'Outstanding'},{id:'received',label:'Received'}]} onChange={v=>{setScope(String(v??'outstanding'));setStage('')}}/>
  {scope==='outstanding'?<Select label="Line status" value={stage||null} options={[{id:'',label:'All statuses'},...statuses.map(id=>({id,label:id}))]} onChange={v=>setStage(String(v??''))}/>:null}
- {job?<Button title="Show all Job Cards" onPress={()=>setJob('')}/>:null}
+ {params.job&&!linkedJob?<Button title="Show all Job Cards" onPress={()=>router.setParams({job:''})}/>:null}
  {buy&&scope==='outstanding'?<Button title={'Review selected lines ('+chosen.length+')'} disabled={!chosen.length} onPress={()=>{setDate(today());setReview(true)}}/>:null}
- <StockReport title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={visible} renderCell={p=>{
+ <StockReport key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={params.job&&!linkedJob?[]:visible} renderCell={p=>{
   const r=p.requirement;if(!p.source||!r||!canOrder(r))return null;
   return <Pressable accessibilityRole="checkbox" accessibilityLabel={'Select '+(r.ref??r.description)+' for PO'} accessibilityState={{checked:!!selected[r.key],disabled:!buy}} disabled={!buy} onPress={()=>toggle(r)}><Text style={S.title}>{selected[r.key]?'☑':'☐'}</Text></Pressable>;
  }}/>
