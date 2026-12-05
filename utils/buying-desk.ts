@@ -7,7 +7,7 @@ export type BuyingLine = {id:string;number:number;origin:'job'|'direct';status:s
   position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;date:string;reason:string|null};
 export type PurchaseLine = {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
   quantity:number;price:number;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
-  bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
+  released:number;bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
 export type Repair = {id:number;key:string;job_number:number;item:string;destination:string;ref:string;supplier:string|null;
   sent:string|null;closed:string|null;declined:string|null;quote:string|null;ready:boolean;trip:string|null;stage:string};
 export type TownTrip = {id:string;number:number;date:string;version:number;closed:boolean;driver:string;
@@ -20,8 +20,9 @@ export function stockHint(rows:StockHint[],code:string|undefined,owner:string|nu
  const matches=rows.filter(r=>r.code===code&&(!owner||r.owner===owner));
  return matches.flatMap(r=>[...(r.free>0?[r.owner+' · '+r.free+' available in stock']:[]),...r.held.map(h=>r.owner+' · '+h.quantity+' reserved for '+h.destination+' (JC-'+h.job+')')]).join(' / ');
 }
+export type StockMove={id:string;from_job:number;source:string;to_job:number;target:string;item:string;quantity:number;status:string;reason:string|null};
 export type Desk = {access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
-  trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[]};
+  trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[];moves:StockMove[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
   const {data,error}=await supabase.rpc('jspl_buying_desk',{p_command:command,p_payload:payload,p_operation:operation??null});
