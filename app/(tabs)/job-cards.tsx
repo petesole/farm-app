@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useState} from 'react';
 import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
-import {ScrollView, Text, View} from 'react-native';
+import {Modal,ScrollView, Text, View,useWindowDimensions} from 'react-native';
+import JobRequirements from '../job-requirements';
+import {JobDestinationRequirements,useJobDestination} from '@/components/jspl/JobDestinationRequirements';
 import {purchaseOrderApproval,stockLocation} from '@/utils/stock-navigation';
 import {StockV2Header} from '@/components/jspl/StockV2Header';
 import {StockLineTable} from '@/components/jspl/StockLineTable';
@@ -46,7 +48,10 @@ export default function JobCards() {
     stockRequest('?stock_access=1').then(result=>{if(active)setCanApprove(result.access?.is_admin===true);}).catch(()=>{if(active)setCanApprove(false);});
     return ()=>{active=false;};
   },[]));
-  const [editing, setEditing] = useState(false);
+  const [editingExisting, setEditing] = useState(false);
+  const editing=editingExisting||view==='new'&&!!data?.can_create;
+  const [openRequirement,setOpenRequirement]=useState('');
+  const wide=useWindowDimensions().width>=900;
   const [editingCard,setEditingCard]=useState<JobCard|null>(null);
   const [confirmClose,setConfirmClose]=useState(false);
   const [lineDetails,setLineDetails]=useState<number|null>(null);
@@ -69,7 +74,7 @@ export default function JobCards() {
   const [historyError,setHistoryError]=useState('');
   const [date,setDate]=useState(()=>new Date().toLocaleDateString('en-GB'));
   const [description, setDescription] = useState('');
-  const [parts, setParts] = useState<Part[]>([]);
+  const [parts, setParts] = useState<Part[]>(()=>[newPart()]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -139,7 +144,9 @@ export default function JobCards() {
         action:editingCard?'edit_job_card':'create_job_card',
         payload:{...(editingCard?{id:editingCard.id,revision:editingCard.revision}:{}),card_type:cardType,vehicle_id:vehicle,tracecode_id:trace,work_description:description.trim(),transaction_date:parseJsplDateInput(date),parts:parts.map(({quantity,unit_price,...part})=>({...part,quantity:Number(quantity),unit_price:unit_price.trim()?Number(unit_price):null}))},
       });
-      closeForm();showList('outstanding',result.id);
+      closeForm();
+      if(from==='job-requirements')router.replace({pathname:'/job-requirements',params:{job:result.id,returnTo:'/stock-dashboard'}});
+      else showList('outstanding',result.id);
       setNotice('Job Card ' + result.job_number + ' saved.');
       await load();
     } catch (failure) {
@@ -179,6 +186,9 @@ export default function JobCards() {
   }
 
   const usingAsset=cardType==='asset'||(cardType==='irrigation'&&irrigationTarget==='asset');
+  const destinationLines=useJobDestination(usingAsset?vehicle:null,usingAsset?null:trace,editing);
+  const blockingLine=(code:string)=>destinationLines.rows.find(r=>r.kind==='part'&&r.item_code===code&&(r.source||r.stage==='Awaiting PO Approval'));
+  const duplicate=parts.filter(p=>!p.kind&&p.item_code&&!editingCard?.parts.some(old=>old.part_id===p.part_id&&old.item_code===p.item_code)).map(p=>blockingLine(p.item_code)).find(Boolean);
   const isIrrigation=(type:string)=>/pump|pivot/i.test(type);
   const assets=(data?.vehicles??[]).filter(row=>isIrrigation(row.type_code+' '+row.vehicle_type)===(cardType==='irrigation'));
   const asset=assets.find(row=>row.vehicle_id===vehicle);
@@ -204,7 +214,7 @@ export default function JobCards() {
       && supplier===(prior.price_supplier_id??null) && (!!supplier||allowLegacy);
   }
   const priorLine=(part:Part)=>editingCard?.parts.find(p=>p.part_id===part.part_id&&p.item_code===part.item_code);
-  const valid=!!parseJsplDateInput(date)&&(usingAsset?!!asset:!!trace)&&description.trim().length>0&&description.trim().length<=1000
+  const valid=destinationLines.ready&&!duplicate&&!!parseJsplDateInput(date)&&(usingAsset?!!asset:!!trace)&&description.trim().length>0&&description.trim().length<=1000
     && parts.length>0&&parts.every(part=>part.category_id&&(part.kind?part.sample_details.trim().length>0:!!part.item_code)&&Number(part.quantity)>=0.000001
       &&Number(part.quantity)<=100000&&priceReady(part.unit_price,part.price_supplier_id,priorLine(part),true))
     && new Set(parts.filter(p=>!p.kind).map(p=>p.item_code)).size===parts.filter(p=>!p.kind).length;
@@ -260,7 +270,7 @@ export default function JobCards() {
   }
   function addHistoricalPart(purchase:AssetPurchase){
     const item=stockItems.find(i=>i.item_code===purchase.item_code);
-    if(!item)return;
+    if(!item||blockingLine(purchase.item_code))return;
     const category_id=(item.stock_lubricant?categories.find(c=>c.category_name==='Lubricants'):
       categories.find(c=>item.category_ids.includes(c.category_id)))?.category_id??null;
     const line={...newPart(),item_code:purchase.item_code,category_id};
@@ -282,15 +292,17 @@ export default function JobCards() {
   const returnTo=stockLocation('/job-cards',{from,view:currentList??undefined,card:opened??undefined});
   function goBack(){
     if(busy)return;
-    if(editing){closeForm();return;}
+    if(from==='job-requirements'&&(!editingCard||!editing)){if(router.canGoBack())router.back();else router.replace('/job-requirements');return;}
+    if(editing){closeForm();if(view==='new')showList(null);return;}
     if(opened){showList(currentList);closeDetails();return;}
     if(returnToMenu){showList(null);return;}
   }
 
 
+  if(data&&!editing&&!list&&!cardId&&(data.can_buy||data.can_reserve))return <JobRequirements home outstandingCount={openCards.length}/>;
   return <ScrollView contentContainerStyle={styles.page}>
     <StockV2Header title={editing?(editingCard?'Edit Job Card':'New Job Card'):opened?'Job Card details':list==='outstanding'?outstandingTitle:list?listTitle:'Job Cards'} dashboard allowMain={data?.can_main}
-      backLabel={editing?(editingCard?'← Job Card details':'← Job Cards'):opened?'← '+listTitle:returnToMenu?'← Job Cards':undefined}
+      backLabel={editing?(editingCard?'← Job Card details':'← Job Cards'):from==='job-requirements'?'← Requirements':opened?'← '+listTitle:returnToMenu?'← Job Cards':undefined}
       onStock={editing||opened||returnToMenu?goBack:undefined}
       onRefresh={()=>void load()}/>
     {error ? <><Text style={styles.error}>{error}</Text><StockRecovery scope={reservationPart!==null?'job-reservation':priceEdit?'job-card-price':'job-card'} onRecovered={() => void load()}/></> : null}
@@ -301,6 +313,8 @@ export default function JobCards() {
       <StockButton title="Historical Job Cards" onPress={()=>showList('history')}/>
     </View>:null}
     {editing ? <View style={styles.card}>
+      <View style={{flexDirection:wide?'row':'column',gap:16,alignItems:'stretch'}}>
+      <View style={{width:wide?250:'100%',gap:8}}>
       <StockSelect label="Job Card type" disabled={!!editingCard} value={cardType} options={[{id:'general',label:'General'},{id:'asset',label:'Asset'},{id:'irrigation',label:'Irrigation'}]}
         onChange={value=>{if(value&&value!==cardType){setCardType(value as CardType);resetDestination();}}}/>
       {cardType==='irrigation'?<StockSelect label="Irrigation assignment" disabled={!!editingCard} value={irrigationTarget}
@@ -313,6 +327,8 @@ export default function JobCards() {
         onChange={value=>{setVehicle(value===null?null:Number(value));}}/></>:<StockSelect label="Open trace" disabled={!!editingCard} value={trace} options={traces.map(entry=>({id:entry.id,label:entry.name}))}
         onChange={value=>setTrace(value===null?null:Number(value))}/>}
       {asset?<Text style={styles.muted}>Owner · {asset.owner_name}{asset.farm_name?' · '+asset.farm_name:''}</Text>:null}
+      </View><View style={{flex:1,minWidth:0}}><JobDestinationRequirements destination={usingAsset?asset?.vehicle_name??'':traces.find(t=>t.id===trace)?.name??''} lines={destinationLines} canEdit={!!data?.can_buy} onEdit={setOpenRequirement}/></View></View>
+      {openRequirement?<Modal visible onRequestClose={()=>setOpenRequirement('')}><JobRequirements initialLine={openRequirement} onDone={()=>{setOpenRequirement('');destinationLines.refresh();void load()}}/></Modal>:null}
       <StockDateField label="Transaction date" value={date} onChange={setDate}/>
       <StockField label={usingAsset?'Problem description':'Purpose'} value={description} onChange={setDescription}/>
       <StockLineTable columns={partColumns} rows={parts.map((part,index)=>{
@@ -360,6 +376,7 @@ export default function JobCards() {
       </View>:null}
       <View style={styles.row}>
         <StockButton title="+ Add line" disabled={busy || parts.length >= 30} onPress={() => setParts(current => [...current,newPart()])}/>
+        {duplicate?<Text style={styles.error}>{duplicate.description} already has an unconfirmed requirement on JC-{duplicate.job_number}. Use the outstanding list above.</Text>:null}
         <StockButton title="Save Job Card" disabled={busy || !valid} onPress={() => void save()}/>
       </View>
       {vehicle?<View style={styles.card}>
@@ -372,7 +389,7 @@ export default function JobCards() {
               <Text style={styles.text}>{purchase.item_name} · {purchase.part_number??purchase.item_code}</Text>
               <Text style={styles.muted}>{displayJsplDate(purchase.document_date)} · {purchase.supplier_name} · {purchase.receipt} · {purchase.unit_price===null?'Price pending':Number(purchase.unit_price).toFixed(2)+' per unit'}</Text>
             </View>
-            {parts.some(line=>line.item_code===purchase.item_code)?<Text style={styles.muted}>On card</Text>:
+            {blockingLine(purchase.item_code)?<Text style={styles.muted}>Open on JC-{blockingLine(purchase.item_code)?.job_number}</Text>:parts.some(line=>line.item_code===purchase.item_code)?<Text style={styles.muted}>On card</Text>:
               purchase.active&&stockItems.some(i=>i.item_code===purchase.item_code)
                 ?<StockButton title="+" disabled={busy||parts.length>=30} onPress={()=>addHistoricalPart(purchase)}/>
                 :<Text style={styles.muted}>{purchase.active?'Unavailable for new Job Cards':'Inactive part'}</Text>}

@@ -183,6 +183,27 @@ Deno.serve(async(req)=>{
    const available_lines=await db`select a.*,stock_v2.trip_terms_note(a.payment_terms) as terms_note from stock_v2.trip_order_availability a where available>0 order by supplier_name,order_number,item_name`;
    return reply({trips,drivers,orders,available_lines,line_planning:true,can_receive_plan:true,can_create:true,can_main:access.can_main,can_report:access.is_driver,can_receive:canReceive});
   }
+  const destinationRequirements=(sql:any,vehicle:number,trace:number)=>sql`
+   select p.*,r.item_code,r.kind,r.quantity as requested_quantity,s.declined_on
+   from stock_v2.trip_job_progress p join stock_v2.job_requirements r using(key)
+   join stock_v2.job_card j on j.id=r.job_id left join stock_v2.job_supplier_line s on s.id=r.supplier_line_id
+   where j.closed_at is null and p.stage<>'Received'
+    and j.vehicle_id is not distinct from ${vehicle||null}::bigint and j.tracecode_id is not distinct from ${trace||null}::bigint
+   order by j.job_number desc,r.key,p.source desc,p.po,p.trip`;
+  if(req.method==="GET"&&new URL(req.url).searchParams.has("job_destination")){
+   if(!access.is_buyer&&!access.is_admin&&!access.is_stock)return reply({error:"Buying or Stores access required"},403);
+   const q=new URL(req.url).searchParams,kind=q.get("job_destination"),id=Number(q.get("id"));
+   if(!['asset','trace'].includes(kind??'')||!Number.isSafeInteger(id)||id<1)return reply({error:"Choose an asset or trace"},400);
+   return reply({rows:await destinationRequirements(db,kind==='asset'?id:0,kind==='trace'?id:0)});
+  }
+  if(req.method==="GET"&&new URL(req.url).searchParams.has("job_po")){
+   if(!access.is_buyer&&!access.is_stock&&!access.is_admin)return reply({error:"Buying or Stores access required"},403);
+   const ref=new URL(req.url).searchParams.get("job_po");
+   const [document]=await db`select d.* from stock_v2.approval_document d left join stock_v2.order_header h on h.order_id=d.target_order_id
+    where d.kind='po' and (d.payload->>'job_requirements'='true' or d.payload->>'source_job_card_id' is not null)
+     and ('Request '||d.request_number=${ref} or h.order_number=${ref}) limit 1`;
+   return document?reply({document}):reply({error:"Job Card purchase order unavailable"},404);
+  }
   if(req.method==="GET"&&new URL(req.url).searchParams.has("job_requirements")){
    if(!access.is_buyer&&!access.is_stock&&!access.is_admin)return reply({error:"Buying or Stores access required"},403);
    const rows=await db`select r.*,replace(r.owner_code,'TEST_','') as owner_code,s.declined_on from stock_v2.job_requirements r
@@ -319,7 +340,7 @@ Deno.serve(async(req)=>{
       where t.end_date is null and (c.crop_name is null or upper(c.crop_name)='COS') order by t.tracecode_name`,
     db`select supplier_id::text,supplier_name from stock_v2.supplier where active order by supplier_name`,
    ]);
-   return reply({cards,vehicles,items,categories,traces,suppliers,can_create:access.is_buyer,can_main:access.can_main,can_buy:access.is_buyer||access.is_admin,can_reserve:canReserve});
+   return reply({cards,vehicles,items,categories,traces,suppliers,can_create:access.is_buyer||access.is_admin,can_main:access.can_main,can_buy:access.is_buyer||access.is_admin,can_reserve:canReserve});
   }
   if(req.method==="GET"&&(access.is_workshop||access.is_driver)&&new URL(req.url).searchParams.has("workflow_operation")){
    const id=new URL(req.url).searchParams.get("workflow_operation");
@@ -901,6 +922,599 @@ left join lateral (
    if(body.operation_id)await tx`insert into stock_v2.approval_operation(id,actor,request,result) values(${body.operation_id}::uuid,${user.id}::uuid,${tx.json(body)}::jsonb,${tx.json(result)}::jsonb)`;
    return result;
   });
+  if(body?.action==="trip_plan"){
+   if(!/^[a-f0-9-]{36}$/i.test(String(body.operation_id??'')))return reply({error:"Operation reference required"},400);
+   const result=await transaction(async tx=>["receive","confirm"].includes(body.command)
+    ?(await tx`select stock_v2.trip_receive(${user.id}::uuid,${tx.json(body.payload)}::jsonb,${body.command==="confirm"}) result`)[0].result
+    :(await tx`select stock_v2.trip_plan_command(${user.id}::uuid,${body.command}::text,${tx.json(body.payload)}::jsonb) result`)[0].result);
+   return reply({success:true,result});
+  }
+  if(body?.action==="job_requirement"&&body.command==="amend_open_quantity"){
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buyer or Admin access required"},403);
+   const p=body.payload??{},newQty=Number(p.open_quantity);
+   if(!/^[a-f0-9-]{36}$/i.test(String(body.operation_id??''))||!Number.isFinite(newQty)||newQty<=0||newQty>100000)
+    return reply({error:"Enter a positive outstanding quantity"},400);
+   const result=await transaction(async tx=>{
+    const [row]=await tx`select r.key,r.part_id,r.supplier_line_id,r.job_id,r.quantity,g.qty,r.cancelled,s.declined_on
+     from stock_v2.trip_job_progress g join stock_v2.job_requirements r using(key)
+     left join stock_v2.job_supplier_line s on s.id=r.supplier_line_id
+     where r.key=${String(p.key)} and g.source and r.closed_at is null`;
+    if(!row||row.declined_on||Number(row.qty)!==Number(p.previous_open)||Number(row.quantity)!==Number(p.previous_total))
+     throw Error("The outstanding quantity changed. Reopen the line before editing.");
+    if(Number(row.cancelled)>0)throw Error("This line has a recorded cancellation. Keep its original quantity.");
+    const [amount]=await tx`select ${row.quantity}::numeric-${row.qty}::numeric+${newQty}::numeric as total`;
+    if(Number(amount.total)>100000)throw Error("The requested quantity exceeds 100,000.");
+    if(row.part_id)await tx`update stock_v2.job_card_part set requested_quantity=${amount.total} where id=${row.part_id}`;
+    else await tx`update stock_v2.job_supplier_line set quantity=${amount.total} where id=${row.supplier_line_id}`;
+    await tx`update stock_v2.job_card set work_description=work_description where id=${row.job_id}::uuid`;
+    return {key:row.key,previous_total:row.quantity,quantity:amount.total,open_quantity:newQty};
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="job_requirement"||body?.action==="job_delivery"){
+   if(!/^[a-f0-9-]{36}$/i.test(String(body.operation_id??'')))return reply({error:"Operation reference required"},400);
+   const result=await transaction(async tx=>{
+    if(body.action==="job_requirement"&&body.command==="submit"){
+     const lines=body.payload?.lines;
+     if(!Array.isArray(lines)||!lines.length||new Set(lines.map((l:any)=>l?.key)).size!==lines.length)throw Error("Select each requirement once.");
+     const [invalid]=await tx`select 1 from jsonb_to_recordset(${tx.json(lines)}::jsonb) l(key text,quantity numeric)
+      left join stock_v2.trip_job_progress g on g.key=l.key and g.source
+      where g.key is null or l.quantity is null or l.quantity<=0 or l.quantity>g.qty limit 1`;
+     if(invalid)throw Error("The open quantity changed. Review the outstanding lines before submitting the PO.");
+    }
+    if(body.action==="job_requirement"&&['source','quote','dispatch'].includes(body.command)){
+     const [open]=await tx`select 1 from stock_v2.trip_job_progress where key=${String(body.payload?.key)} and source`;
+     if(!open)throw Error("This requirement has no editable balance. Return a pending PO for correction first.");
+    }
+    if(body.action==="job_delivery"&&body.command==="verify")await tx`select set_config('jspl.receiving_trip',t.id::text,true) from stock_v2.receipt_verification v join stock_v2.town_trip t on t.id=v.town_trip_id where v.id=${body.payload?.receipt_id}::uuid and t.line_plan`;
+    return body.action==="job_requirement"
+    ?(await tx`select stock_v2.job_requirements_command(${user.id}::uuid,${body.command}::text,${tx.json(body.payload??{})}::jsonb) as result`)[0].result
+    :(await tx`select stock_v2.job_delivery_command(${user.id}::uuid,${body.command}::text,${tx.json(body.payload??{})}::jsonb) as result`)[0].result;});
+   return reply({success:true,result});
+  }
+  if(body?.action==="cash_book_quick_cash_out")return reply({error:"Refresh Cash Book to enter a Quick Cash note."},409);
+  if(["cash_book_account","cash_book_draft","cash_book_decision","cash_book_trip_advance","cash_book_trip_settle","cash_book_labour_draft","cash_book_quick_note","cash_book_match_note","cash_book_supplier_draft","cash_book_apply_supplier_credit","cash_book_add_counterparty"].includes(body?.action)){
+   if(!access.can_main)return reply({error:"Cash Book access required"},403);
+   const p=body.payload??{};
+   const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+   const iso=/^\d{4}-\d{2}-\d{2}$/;
+   const amount=/^\d{1,16}(?:\.\d{1,2})?$/;
+   const clean=(value:unknown)=>typeof value==="string"?value.trim():"";
+   if(!uuid.test(String(body.operation_id??"")))return reply({error:"Reload Cash Book to save a recoverable operation."},400);
+   const result=await transaction(async tx=>{
+    if(body.action==="cash_book_quick_note"){
+     if(!iso.test(clean(p.date))||!clean(p.description)||clean(p.description).length>500)throw Error("Enter a date and a description of up to 500 characters.");
+     const [note]=await tx`select id,note_number from cash_book.save_quick_note(${user.id}::uuid,${body.operation_id}::uuid,${p.date}::date,${clean(p.description)})`;
+     return note;
+    }
+    if(body.action==="cash_book_match_note"){
+     if(!uuid.test(clean(p.note_id))||!uuid.test(clean(p.entry_id)))throw Error("Select a note and a confirmed transaction.");
+     const [note]=await tx`select id,note_number from cash_book.match_quick_note(${user.id}::uuid,${p.note_id}::uuid,${p.entry_id}::uuid)`;
+     return note;
+    }
+    if(body.action==="cash_book_add_counterparty"){
+     const name=clean(p.name);
+     if(!name||name.length>120)throw Error("Enter a payer or payee name of up to 120 characters.");
+     await tx`insert into cash_book.counterparty(name) values(${name}) on conflict do nothing`;
+     const [party]=await tx`select name from cash_book.counterparty where lower(name)=lower(${name})`;
+     return party;
+    }
+    if(body.action==="cash_book_apply_supplier_credit"){
+     const invoice=clean(p.grv_id),credit=clean(p.credit_id),currency=clean(p.currency),value=clean(p.amount);
+     if(!/^[1-9]\d{0,17}$/.test(invoice)||!/^[1-9]\d{0,17}$/.test(credit)||!["USD","ZiG"].includes(currency)||
+       !amount.test(value)||Number(value)<=0)throw Error("Select the invoice, credit note, currency and amount.");
+     const [applied]=await tx`insert into cash_book.supplier_credit_application(id,credit_id,grv_id,currency,amount,applied_by)
+      select ${body.operation_id}::uuid,c.credit_id,g.id,${currency},${value}::numeric,${user.id}::uuid
+      from cash_book.verified_invoice_balance g join cash_book.supplier_credit_balance c
+       on c.owner_code=g.owner_code and lower(btrim(c.supplier_name))=lower(btrim(g.supplier_name))
+      where g.id=${invoice}::bigint and c.credit_id=${credit}::bigint
+       and g.available>=${value}::numeric and c.remaining>=${value}::numeric
+       and (g.linked_credit_id is null or g.linked_credit_id=c.credit_id
+        or exists(select 1 from cash_book.supplier_credit_application a where a.grv_id=g.id and a.credit_id=g.linked_credit_id))
+       and (g.payment_currency is null or g.payment_currency=${currency})
+       and (c.currency is null or c.currency=${currency}) returning id,grv_id,credit_id`;
+     if(!applied)throw Error("The credit must match the invoice supplier, stock owner and currency, with enough unapplied balance.");
+     return applied;
+    }
+    if(body.action==="cash_book_supplier_draft"){
+     const invoice=clean(p.grv_id),account=clean(p.account_id),date=clean(p.entry_date),value=clean(p.amount),reference=clean(p.reference);
+     if(!/^[1-9]\d{0,17}$/.test(invoice)||!uuid.test(account)||!iso.test(date)||!amount.test(value)||Number(value)<=0||
+       !reference||reference.length>120)throw Error("Select an invoice, account and amount, then enter a payment date and reference.");
+     const [payment]=await tx`insert into cash_book.entry(id,kind,currency,account_id,amount,entry_date,value_date,
+       reference,narrative,counterparty,created_by)
+      select ${body.operation_id}::uuid,'payment',a.currency,a.id,${value}::numeric,${date}::date,${date}::date,
+       ${reference},'Supplier invoice '||g.invoice_number,g.supplier_name,${user.id}::uuid
+      from cash_book.supplier_invoice_balance g cross join cash_book.account a
+      where g.id=${invoice}::bigint and a.id=${account}::uuid and a.active
+       and ${date}::date>=greatest(a.opening_date,g.invoice_date) and g.available>=${value}::numeric
+       and (g.payment_currency is null or g.payment_currency=a.currency)
+      returning id,entry_number,status`;
+     if(!payment)throw Error("The invoice balance, payment date or account currency changed. Reload before saving.");
+     await tx`insert into cash_book.supplier_payment(entry_id,grv_id) values(${payment.id}::uuid,${invoice}::bigint)`;
+     return payment;
+    }
+    if(body.action==="cash_book_trip_advance"){
+     const trip=clean(p.trip_id),account=clean(p.account_id),date=clean(p.entry_date),value=clean(p.amount);
+     if(!uuid.test(trip)||!uuid.test(account)||!iso.test(date)||!amount.test(value)||Number(value)<=0)
+      throw Error("Select a Town Trip and enter a valid advance amount and date.");
+     const [advance]=await tx`insert into cash_book.entry(id,kind,currency,account_id,amount,entry_date,value_date,
+       reference,narrative,counterparty,status,created_by,decided_by,decided_at)
+      select ${body.operation_id}::uuid,'payment',a.currency,a.id,${value}::numeric,${date}::date,${date}::date,
+       'TRIP-ADV-'||t.trip_number,'Town Trip cash advance',coalesce(u.email,'Assigned driver'),'confirmed',
+       ${user.id}::uuid,${user.id}::uuid,now()
+      from cash_book.account a cross join stock_v2.town_trip t join auth.users u on u.id=t.driver_id
+      where a.id=${account}::uuid and a.active and a.opening_date<=${date}::date and t.id=${trip}::uuid
+       and not exists(select 1 from cash_book.trip_advance x where x.trip_id=t.id and x.account_id=a.id)
+      returning id,entry_number`;
+     if(!advance)throw Error("Choose an open account and a trip without an advance on that account.");
+     await tx`insert into cash_book.trip_advance(id,trip_id,account_id,amount)
+       values(${advance.id}::uuid,${trip}::uuid,${account}::uuid,${value}::numeric)`;
+     return advance;
+    }
+    if(body.action==="cash_book_trip_settle"){
+     const id=clean(p.advance_id),spend=clean(p.spend),returned=clean(p.cash_returned),date=clean(p.entry_date),reference=clean(p.receipt_reference);
+     if(!uuid.test(id)||!amount.test(spend)||!amount.test(returned)||!iso.test(date)||!reference||reference.length>500)
+      throw Error("Enter the spend, cash returned, date and supporting references.");
+     const [advance]=await tx`select a.id,a.account_id,a.trip_id,e.currency,e.counterparty,e.entry_number
+      from cash_book.trip_advance a join cash_book.entry e on e.id=a.id
+      where a.id=${id}::uuid and ${date}::date>=e.entry_date and a.amount=${spend}::numeric+${returned}::numeric
+       and not exists(select 1 from cash_book.trip_settlement s where s.advance_id=a.id)
+      for update of a`;
+     if(!advance)throw Error("An open advance must equal the sum spent and returned, and the settlement cannot predate it.");
+     const invoices=p.invoices??[];
+     if(!Array.isArray(invoices)||invoices.length>30||
+      invoices.some(invoice=>!/^[1-9]\d{0,17}$/.test(clean(invoice?.grv_id))||!amount.test(clean(invoice?.amount))||Number(invoice.amount)<=0)||
+      new Set(invoices.map(invoice=>invoice.grv_id)).size!==invoices.length)
+      throw Error("Select distinct verified invoices and enter positive amounts paid from the advance.");
+     if(invoices.length){
+      const [checked]=await tx`select count(*)::int as matched,sum(x.amount::numeric)<=${spend}::numeric as within_spend
+       from jsonb_to_recordset(${tx.json(invoices)}::jsonb) x(grv_id text,amount text)
+       join cash_book.verified_invoice_balance g on g.id=x.grv_id::bigint and g.town_trip_id=${advance.trip_id}::uuid
+        and g.available>=x.amount::numeric and g.invoice_date<=${date}::date
+        and (g.payment_currency is null or g.payment_currency=${advance.currency})`;
+      if(checked.matched!==invoices.length||!checked.within_spend)
+       throw Error("Invoice allocations must belong to this trip and fit the available invoice balances and trip spend.");
+     }
+     const returnId=Number(returned)>0?body.operation_id:null;
+     if(returnId)await tx`insert into cash_book.entry(id,kind,currency,account_id,amount,entry_date,value_date,
+       reference,narrative,counterparty,status,created_by,decided_by,decided_at)
+      values(${returnId}::uuid,'receipt',${advance.currency},${advance.account_id}::uuid,${returned}::numeric,
+       ${date}::date,${date}::date,${"TRIP-RETURN-"+advance.entry_number},'Unused Town Trip cash returned',
+       ${advance.counterparty},'confirmed',${user.id}::uuid,${user.id}::uuid,now())`;
+     await tx`insert into cash_book.trip_settlement(advance_id,id,spend,cash_returned,receipt_reference,return_entry_id,settled_date,settled_by)
+      values(${id}::uuid,${body.operation_id}::uuid,${spend}::numeric,${returned}::numeric,${reference},
+       ${returnId}::uuid,${date}::date,${user.id}::uuid)`;
+     for(const invoice of invoices)await tx`insert into cash_book.trip_invoice_payment(advance_id,grv_id,amount)
+       values(${id}::uuid,${invoice.grv_id}::bigint,${invoice.amount}::numeric)`;
+     return {advance_id:id,return_entry_id:returnId};
+    }
+    if(body.action==="cash_book_account"){
+     const name=clean(p.name),currency=clean(p.currency),date=clean(p.opening_date),opening=clean(p.opening_balance);
+     if(!name||name.length>120||!["USD","ZiG"].includes(currency)||!iso.test(date)||!amount.test(opening.replace(/^-/,"")))
+      throw Error("Enter an account name, currency, opening date and valid balance.");
+     const [account]=await tx`insert into cash_book.account(id,name,currency,opening_date,opening_balance,created_by)
+      values(${body.operation_id}::uuid,${name},${currency},${date}::date,${opening}::numeric,${user.id}::uuid) returning id,name`;
+     return account;
+    }
+    if(["cash_book_draft","cash_book_labour_draft"].includes(body.action)){
+     const labour=body.action==="cash_book_labour_draft";
+     const kind=labour?"payment":clean(p.kind),account=clean(p.account_id),destination=clean(p.destination_id),value=clean(p.amount);
+     const date=clean(p.entry_date),valueDate=clean(p.value_date),reference=clean(p.reference),narrative=clean(p.narrative),party=clean(p.counterparty);
+     if(!["payment","receipt"].includes(kind)||!uuid.test(account)||!amount.test(value)||Number(value)<=0||
+      !iso.test(date)||!iso.test(valueDate)||!reference||reference.length>120||!narrative||narrative.length>500||
+      (!party||party.length>120||!!destination))
+      throw Error("Complete the transaction details and enter a positive amount.");
+     let labourRows:any[]=[];
+     if(labour){
+      const sources=p.sources,labourDate=clean(p.labour_date);
+      if(!iso.test(labourDate)||date<labourDate||!Array.isArray(sources)||!sources.length||sources.length>100||
+       sources.some(source=>!clean(source?.source_type)||!clean(source?.source_id))||
+       new Set(sources.map(source=>JSON.stringify([source.source_type,source.source_id]))).size!==sources.length)
+       throw Error("Select distinct labour rows and a valid payment date.");
+      labourRows=await tx`select l.source_type::text,l.source_id::text,round(l.total_cost::numeric,2)::text as amount,
+        sum(round(l.total_cost::numeric,2)) over()=${value}::numeric as total_matches
+       from public.labour_v2_report_rows l join jsonb_to_recordset(${tx.json(sources)}::jsonb) s(source_type text,source_id text)
+        on s.source_type=l.source_type::text and s.source_id=l.source_id::text
+       where l.labour_date=${labourDate}::date and round(l.total_cost::numeric,2)>0 and not exists(
+        select 1 from cash_book.labour_payment_source paid where paid.active and paid.source_type=s.source_type and paid.source_id=s.source_id)`;
+      if(labourRows.length!==sources.length||!labourRows[0]?.total_matches)throw Error("Labour rows or totals changed. Reload before saving.");
+     }
+     const [entry]=await tx`insert into cash_book.entry(id,kind,currency,account_id,destination_id,amount,entry_date,value_date,
+      reference,narrative,counterparty,created_by,status,decided_by,decided_at)
+      select ${body.operation_id}::uuid,${kind},a.currency,a.id,null,${value}::numeric,${date}::date,${valueDate}::date,
+       ${reference},${narrative},${party},${user.id}::uuid,
+       'draft',null::uuid,null::timestamptz
+      from cash_book.account a
+      where a.id=${account}::uuid and a.active and a.opening_date<=least(${date}::date,${valueDate}::date)
+      returning id,entry_number,status`;
+     if(!entry)throw Error("Use an active account and dates on or after opening.");
+     if(p.expense_allocations?.length){
+      if(labour||kind!=="payment"||!Array.isArray(p.expense_allocations)||p.expense_allocations.length>30)throw Error("Choose valid Job Card expense lines for a payment.");
+      for(const line of p.expense_allocations)await tx`insert into cash_book.job_expense(entry_id,part_id,amount) values(${entry.id}::uuid,${line.part_id}::bigint,${line.amount}::numeric)`;
+     }
+     for(const row of labourRows)await tx`insert into cash_book.labour_payment_source(entry_id,source_type,source_id,amount)
+       values(${entry.id}::uuid,${row.source_type},${row.source_id},${row.amount}::numeric)`;
+     return entry;
+    }
+    const entryId=clean(p.entry_id),decision=clean(p.decision);
+    if(!uuid.test(entryId)||!["confirm","void","reverse"].includes(decision))throw Error("Select an entry and a valid action.");
+    if(decision==="reverse"){
+     const reason=clean(p.reason),date=clean(p.entry_date);
+     if(!reason||reason.length>500||!iso.test(date))throw Error("Enter a reversal reason and date.");
+     const [reversal]=await tx`insert into cash_book.entry(id,kind,currency,account_id,destination_id,amount,entry_date,value_date,
+       reference,narrative,counterparty,status,created_by,decided_by,decided_at,reversal_of)
+      select ${body.operation_id}::uuid,kind,currency,account_id,destination_id,amount,${date}::date,${date}::date,
+       'REV-'||entry_number,${reason},counterparty,'confirmed',${user.id}::uuid,${user.id}::uuid,now(),id
+      from cash_book.entry e where e.id=${entryId}::uuid and e.status='confirmed' and e.reversal_of is null
+       and ${date}::date>=greatest(e.entry_date,e.value_date)
+       and not exists(select 1 from cash_book.entry r where r.reversal_of=e.id)
+       and not exists(select 1 from cash_book.trip_advance a where a.id=e.id)
+       and not exists(select 1 from cash_book.trip_settlement s where s.return_entry_id=e.id)
+      returning id,entry_number,status`;
+     if(!reversal)throw Error("Select an unreversed confirmed entry and a valid reversal date.");
+     await tx`update cash_book.labour_payment_source set active=false where entry_id=${entryId}::uuid`;
+     return reversal;
+    }
+    if(decision==="confirm"){
+     const [invoice]=await tx`select b.id is not null and b.available>=0 as eligible
+       from cash_book.supplier_payment p left join cash_book.supplier_invoice_balance b on b.id=p.grv_id
+       where p.entry_id=${entryId}::uuid`;
+     if(invoice&&!invoice.eligible)throw Error("The verified invoice changed. Void this draft and check the outstanding amount.");
+    }
+    if(decision==="confirm"&&(await tx`select 1 from cash_book.labour_payment_source where entry_id=${entryId}::uuid limit 1`).length){
+     const [changed]=await tx`select exists(select 1 from cash_book.labour_payment_source p
+       left join public.labour_v2_report_rows l on l.source_type::text=p.source_type and l.source_id::text=p.source_id
+       where p.entry_id=${entryId}::uuid and p.active and round(l.total_cost::numeric,2) is distinct from p.amount) as changed`;
+     if(changed?.changed)throw Error("Labour totals changed. Void this draft and reload the labour records.");
+    }
+    const [entry]=await tx`update cash_book.entry set status=${decision==="confirm"?"confirmed":"voided"},
+      decided_at=now(),decided_by=${user.id}::uuid where id=${entryId}::uuid and status='draft'
+      returning id,entry_number,status`;
+    if(!entry)throw Error("Only a draft can be confirmed or voided.");
+    if(decision==="void")await tx`update cash_book.labour_payment_source set active=false where entry_id=${entryId}::uuid`;
+    return entry;
+   });
+   return reply({success:true,result});
+  }
+  if(["edit_town_trip","finalise_town_trip"].includes(body?.action)){
+   if(!access.is_admin)return reply({error:"Admin access required"},403);
+   const trip=String(body.trip_id??"");
+   const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+   if(!uuid.test(trip)||!uuid.test(String(body.operation_id??"")))return reply({error:"Select a Town Trip."},400);
+   const result=await transaction(async tx=>{
+    if(body.action==="finalise_town_trip"){
+     const [row]=await tx`update stock_v2.town_trip t set finalised_at=now(),finalised_by=${user.id}::uuid
+      where t.id=${trip}::uuid and not t.line_plan and t.finalised_at is null
+       and not exists(select 1 from stock_v2.town_trip_order e where e.trip_id=t.id and e.outcome='pending')
+      returning id,trip_number`;
+     if(!row)throw Error("Report the outcome of every collection before finalising an open trip.");
+     return row;
+    }
+    const date=String(body.trip_date??""),driver=String(body.driver_id??""),ids=body.order_ids;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!uuid.test(driver)||!Array.isArray(ids)||!ids.length||
+     ids.length>30||ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)
+     throw Error("Select a driver, trip date and up to 30 orders.");
+    const [row]=await tx`update stock_v2.town_trip t set trip_date=${date}::date,driver_id=${driver}::uuid
+     where t.id=${trip}::uuid and not t.line_plan and t.finalised_at is null
+      and exists(select from public.app_user_role r where r.user_id=${driver}::uuid and lower(r.role_name)='driver' union all select from stock_v2.buying_staff_role r where r.user_id=${driver}::uuid and r.role_name='driver')
+      and (t.driver_id=${driver}::uuid or not exists(select 1 from stock_v2.town_trip_order e where e.trip_id=t.id and e.outcome<>'pending'))
+     returning id,trip_number`;
+    if(!row)throw Error("Trip is finalised, the driver is unavailable, or collections have already been reported.");
+    const current=await tx`select order_id::float8,outcome from stock_v2.town_trip_order where trip_id=${trip}::uuid`;
+    for(const entry of current.filter(entry=>!ids.includes(entry.order_id))){
+     if(entry.outcome!=="pending")throw Error("Reported collections must stay on the trip.");
+     await tx`delete from stock_v2.town_trip_order where trip_id=${trip}::uuid and order_id=${entry.order_id}`;
+    }
+    for(const id of ids.filter(id=>!current.some(entry=>entry.order_id===id))){
+     const [entry]=await tx`insert into stock_v2.town_trip_order(trip_id,order_id)
+      select ${trip}::uuid,h.order_id from stock_v2.order_header h where h.order_id=${id} and h.status='approved'
+       and exists(select 1 from stock_v2.order_line l where l.order_id=h.order_id and l.ordered_quantity>l.received_quantity)
+       and not exists(select 1 from stock_v2.town_trip_order e where e.order_id=h.order_id and e.outcome='pending')
+      returning order_id`;
+     if(!entry)throw Error("An added order is already assigned or no longer outstanding.");
+    }
+    return row;
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="create_town_trip"||body?.action==="report_town_trip_order"){
+   const creating=body.action==="create_town_trip";
+   if(creating?!access.is_admin:!access.is_driver)return reply({error:creating?"Admin access required":"Driver access required"},403);
+   const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+   if(!uuid.test(String(body.operation_id??"")))return reply({error:"Reload the trip to save a recoverable operation."},400);
+   if(creating){
+    const date=String(body.trip_date??""),driver=String(body.driver_id??""),ids=body.order_ids;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!uuid.test(driver)||!Array.isArray(ids)||!ids.length||
+     ids.length>30||ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)
+     return reply({error:"Select a driver, trip date and up to 30 outstanding orders."},400);
+    const result=await transaction(async tx=>{
+     const [trip]=await tx`insert into stock_v2.town_trip(id,trip_date,driver_id,created_by)
+       select ${body.operation_id}::uuid,${date}::date,${driver}::uuid,${user.id}::uuid
+       where exists(select from public.app_user_role where user_id=${driver}::uuid and lower(role_name)='driver'
+        union all select from stock_v2.buying_staff_role where user_id=${driver}::uuid and role_name='driver')
+       returning id,trip_number`;
+     if(!trip)throw Error("The selected driver no longer has Driver access.");
+     for(const id of ids){
+      const [entry]=await tx`insert into stock_v2.town_trip_order(trip_id,order_id)
+       select ${trip.id}::uuid,h.order_id from stock_v2.order_header h where h.order_id=${id} and h.status='approved'
+       and exists(select 1 from stock_v2.order_line l where l.order_id=h.order_id and l.ordered_quantity>l.received_quantity)
+       and not exists(select 1 from stock_v2.town_trip_order e where e.order_id=h.order_id and e.outcome='pending')
+       returning order_id`;
+      if(!entry)throw Error("A selected order is already assigned or no longer outstanding.");
+     }
+     return trip;
+    });
+    return reply({success:true,result});
+   }
+   const trip=String(body.trip_id??""),id=body.order_id,outcome=body.outcome;
+   const note=typeof body.note==="string"?body.note.trim():"";
+   if(!uuid.test(trip)||!Number.isSafeInteger(id)||id<=0||!["collected","unavailable"].includes(outcome)
+    ||note.length>500||(outcome==="unavailable"&&!note))
+    return reply({error:"Select an outcome and explain any uncollected order."},400);
+   const result=await transaction(async tx=>{
+    const [entry]=await tx`update stock_v2.town_trip_order e set outcome=${outcome},driver_note=${note||null},
+      checked_at=now(),checked_by=${user.id}::uuid from stock_v2.town_trip t
+      where e.trip_id=t.id and t.id=${trip}::uuid and t.driver_id=${user.id}::uuid and e.order_id=${id}
+      and e.outcome='pending' returning e.order_id,e.outcome`;
+    if(!entry)throw Error("This order is unavailable on your checklist.");
+    return entry;
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="cancel_job_part_balance"){
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buyer or Admin access required"},403);
+   const part=Number(body.part_id),quantity=body.quantity,reason=body.reason;
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))||!Number.isSafeInteger(part)||part<=0||
+     !Number.isFinite(quantity)||quantity<=0||typeof reason!=="string"||!reason.trim()||reason.trim().length>500)
+     return reply({error:"Select an outstanding part and enter a cancellation reason."},400);
+   const result=await transaction(async tx=>{
+    const [row]=await tx`select stock_v2.cancel_job_part_balance(${user.id}::uuid,${part}::bigint,${quantity}::numeric,${reason}::text) as result`;
+    return row.result;
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="reserve_job_part"){
+   if(!access.is_stock&&!access.is_buyer)return reply({error:"Stock or Buying access required"},403);
+   const partId=Number(body.part_id),quantity=body.quantity_delta;
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))||!Number.isSafeInteger(partId)||partId<=0||
+    !Number.isFinite(quantity)||Math.abs(quantity)<0.000001||Math.abs(quantity)>100000)
+    return reply({error:"Select a part and enter a valid quantity."},400);
+   const result=await transaction(async tx=>{
+    if(body.owner_code!=null){
+     if(quantity<=0||typeof body.owner_code!=='string'||!body.owner_code)throw Error('Choose the company supplying the stock.');
+     const assigned=await tx`update stock_v2.job_card_part p set owner_id=o.owner_id
+       from stock_v2.issue_company o,stock_v2.item i,stock_v2.job_card j
+       where p.id=${partId} and i.item_id=p.item_id and not i.buying_direct_expense and j.id=p.job_id and j.vehicle_id is null and j.closed_at is null
+         and o.owner_code=${body.owner_code} and o.enabled and (p.owner_id is null or p.owner_id=o.owner_id)
+       returning p.id`;
+     if(!assigned.length)throw Error('The stock owner on this Job Card line has changed. Reopen the card.');
+    }
+    const [part]=await tx`select (p.requested_quantity-coalesce(u.issued_quantity,0))::float8 as requested,r.quantity::float8 as reserved,
+      stock_v2.available_after_job_reservations(p.owner_id,p.item_id,loc.location_id)::float8 as available
+      from stock_v2.job_card_part p join stock_v2.job_part_reserved r on r.part_id=p.id
+      join stock_v2.item i on i.item_id=p.item_id
+      left join stock_v2.job_part_usage u on u.part_id=p.id
+      cross join stock_v2.location loc where p.id=${partId} and loc.location_code='TEST_WH' and not i.buying_direct_expense
+      for update of p`;
+    if(!part)throw Error("Job Card part is unavailable.");
+    const remaining=part.reserved+quantity;
+    if(remaining<0||remaining>part.requested)throw Error("Reservation must stay within the requested quantity.");
+    if(quantity>0&&quantity>part.available)throw Error("There is insufficient unreserved stock for this part.");
+    await tx`insert into stock_v2.job_part_reservation_event(id,part_id,quantity_delta,actor)
+      values(${body.operation_id}::uuid,${partId},${quantity},${user.id}::uuid)`;
+    return {part_id:partId,reserved:remaining};
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="issue_job_part"){
+   if(!access.is_stock&&!access.is_buyer)return reply({error:"Stock or Buying access required"},403);
+   const partId=Number(body.part_id),quantity=body.quantity;
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))||!Number.isSafeInteger(partId)||partId<=0||
+    !Number.isFinite(quantity)||quantity<0.000001||quantity>100000)
+    return reply({error:"Select a part and enter a valid issue quantity."},400);
+   const result=await transaction(async tx=>{
+    const [posted]=await tx`select stock_v2.post_job_part_issue(${body.operation_id}::uuid,${user.id}::uuid,${partId},${quantity}::numeric) as result`;
+    return posted.result;
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="record_job_quote"){
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buying access required"},403);
+   const p=body.payload??{},partId=Number(p.part_id),supplierId=Number(p.supplier_id);
+   const reference=typeof p.reference==="string"?p.reference.trim():"";
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))||!Number.isSafeInteger(partId)||partId<=0||
+    !Number.isSafeInteger(supplierId)||supplierId<=0||!reference||reference.length>120||
+    !/^\d{4}-\d{2}-\d{2}$/.test(p.quote_date)||!["USD","ZiG"].includes(p.currency)||
+    typeof p.unit_price!=="string"||!/^\d{1,14}(?:\.\d{1,4})?$/.test(p.unit_price)||Number(p.unit_price)<=0)
+    return reply({error:"Select a part and supplier, then enter the quotation reference, date, currency and price."},400);
+   const result=await transaction(async tx=>{
+    const [quote]=await tx`insert into stock_v2.job_part_quote(id,part_id,supplier_id,quote_reference,quote_date,currency,unit_price,quoted_by)
+      select ${body.operation_id}::uuid,p.id,s.supplier_id,${reference},${p.quote_date}::date,${p.currency},${p.unit_price}::numeric,${user.id}::uuid
+      from stock_v2.job_card_part p join stock_v2.job_card j on j.id=p.job_id cross join stock_v2.supplier s where p.id=${partId} and s.supplier_id=${supplierId} and s.active
+      and j.closed_at is null and not exists(select from stock_v2.job_part_cancellation c where c.part_id=p.id) returning id`;
+    if(!quote)throw Error("Select an outstanding Job Card part and active supplier.");
+    return quote;
+   });
+   return reply({success:true,result});
+  }
+
+  if(["create_job_category","save_job_catalogue_part","set_job_part_price"].includes(body?.action)){
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buyer or Admin access required"},403);
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??"")))return reply({error:"Operation reference required"},400);
+   const result=await transaction(async tx=>{
+    const p=body.payload??{};
+    if(body.action==="set_job_part_price"){
+     if(p.unit_price!=null&&!p.price_supplier_id)throw Error("Choose a supplier for the Job Card item price.");
+     const [row]=await tx`update stock_v2.job_card_part set unit_price=${p.unit_price??null}::numeric,price_supplier_id=${p.price_supplier_id??null}::bigint
+       where id=${Number(p.part_id)} and exists(select from stock_v2.trip_job_progress g where g.key='P'||stock_v2.job_card_part.id and g.source) and (${p.unit_price??null}::numeric is null or ${p.unit_price??null}::numeric between 0 and 999999999)
+       returning id`;
+     if(!row)throw Error("Select an open Job Card and valid item price.");
+     await tx`update stock_v2.job_card set work_description=work_description where id=(select job_id from stock_v2.job_card_part where id=${row.id})`;
+     return row;
+    }
+    if(body.action==="create_job_category"){
+     const name=String(p.name??"").trim();
+     if(!["general","vehicle","implement","irrigation"].includes(p.group)||name.length<1||name.length>120)
+      throw Error("Enter a category name.");
+     const [row]=await tx`insert into stock_v2.buying_category(catalogue_group,category_name) values(${p.group},case when stock_v2.is_job_lubricant_category(${name}) then 'Lubricants' else ${name} end)
+       on conflict(catalogue_group,lower(category_name)) do update set category_name=stock_v2.buying_category.category_name
+       returning category_id::float8,category_name`;
+     return row;
+    }
+    const [category]=await tx`select category_id,catalogue_group,category_name,stock_v2.is_job_lubricant_category(category_name) as stock_only from stock_v2.buying_category where category_id=${Number(p.category_id)}`;
+    const name=String(p.name??"").trim(),number=String(p.part_number??"").trim(),unit=String(p.unit??"").trim();
+    if(!category||name.length>150||number.length>100||unit.length>30||(!name&&!number&&!p.item_code))
+     throw Error("Select a category and enter a part name or number.");
+    if(category.stock_only){
+     const [stock]=await tx`select item_code from stock_v2.job_lubricant_inputs where item_code=${p.item_code??null}`;
+     if(!stock)throw Error("Choose an existing lubricant Stock Input. Add missing products in Stock Balances first.");
+     return stock;
+    }
+    let [item]=await tx`select item_id,item_code,active,input_type from stock_v2.item
+      where (${p.item_code??null}::text is not null and item_code=${p.item_code??null})
+       or (${number}<>'' and (lower(buying_part_number)=lower(${number}) or lower(item_code)=lower(${number})))
+       or (${number}='' and lower(item_name)=lower(${name}))
+      order by (lower(buying_part_number)=lower(${number})) desc nulls last,item_id limit 1`;
+    if(item&&!item.active)throw Error("This catalogue item is inactive.");
+    if(item?.input_type==='Lubricants')throw Error('Select this Stock Input from the Lubricants category.');
+    if(!item){
+     if(!name||!unit)throw Error("Enter the part name and unit of measure.");
+     [item]=await tx`insert into stock_v2.item(item_code,item_name,base_unit,input_type,input_category,buying_part_number)
+      values(${"PART-"+String(body.operation_id)},${name},${unit},${category.catalogue_group==="general"?"General":"Parts"},
+       ${category.category_name},${number||null}) returning item_id,item_code,input_type`;
+     if(item.input_type==='Lubricants')throw Error('Add this lubricant in Stock Balances first.');
+    }
+    await tx`insert into stock_v2.buying_item_category(item_id,category_id) values(${item.item_id},${category.category_id}) on conflict do nothing`;
+    return {item_code:item.item_code};
+   });
+   return reply({success:true,result});
+  }
+  if(body?.action==="finalise_job_card"){
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buyer or Admin required"},403);
+   const result=await transaction(async tx=>{
+    const [row]=await tx`update stock_v2.job_card j set closed_at=now(),closed_by=${user.id}::uuid
+      where j.id=${body.id}::uuid and j.closed_at is null and j.xmin::text=${body.revision}
+      and (${jobClearanceReason()}) is null
+      returning id,job_number`;
+    if(!row)throw Error("Reload the Job Card and clear its outstanding orders, items and expenses before finalising.");
+    return row;
+   });return reply({success:true,result});
+  }
+  if(body?.action==="create_job_card"||body?.action==="edit_job_card"){
+   const editing=body.action==="edit_job_card";
+   if(!access.is_buyer&&!access.is_admin)return reply({error:"Buyer access required to create a Job Card"},403);
+   const p=body.payload??{},vehicle=Number(p.vehicle_id??0),description=typeof p.work_description==="string"?p.work_description.trim():"";
+   const parts=p.parts??[];
+   if(!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))||!Number.isSafeInteger(vehicle)||vehicle<0||
+    !description||description.length>1000||!Array.isArray(parts)||parts.length>30||parts.some((part:any)=>
+     !part||typeof part.item_code!=="string"||
+     !Number.isFinite(part.quantity)||part.quantity<0.000001||part.quantity>100000||
+     (part.unit_price!=null&&(!Number.isFinite(part.unit_price)||part.unit_price<0||part.unit_price>999999999))||
+     (part.sample_details!=null&&(typeof part.sample_details!=="string"||part.sample_details.length>500))))
+    return reply({error:"Select an asset and enter valid work and part details."},400);
+   const result=await transaction(async tx=>{
+
+    const kind=p.card_type??"asset", trace=Number(p.tracecode_id??0);
+    if(!["asset","general","irrigation"].includes(kind)||
+       (kind==="asset"?(!vehicle||!!trace):kind==="general"?(!!vehicle||!trace):((!!vehicle)===(!!trace))))
+     throw Error("Choose the Job Card destination.");
+    if(!parts.length)throw Error("Add at least one Job Card line.");
+    const [job]=editing?await tx`update stock_v2.job_card set work_description=${description},transaction_date=${p.transaction_date}::date where id=${p.id}::uuid and closed_at is null and xmin::text=${p.revision} and vehicle_id is not distinct from ${vehicle||null}::bigint and tracecode_id is not distinct from ${trace||null}::bigint and card_type=${kind} returning id,job_number`:await tx`insert into stock_v2.job_card(id,vehicle_id,tracecode_id,card_type,work_description,transaction_date,requested_by)
+      values(${body.operation_id}::uuid,${vehicle||null},${trace||null},${kind},${description},${p.transaction_date}::date,${user.id}::uuid) returning id,job_number`;
+    if(!job)throw Error("This Job Card changed or was finalised. Reload it before editing.");
+    const catalogueLines=parts.filter((line:any)=>!['sample','repair'].includes(line.kind));
+    if(new Set(catalogueLines.map((line:any)=>line.item_code)).size!==catalogueLines.length)throw Error("Use one line per catalogue part.");
+    const existing=await destinationRequirements(tx,vehicle,trace);
+    const savedLines=editing?await tx`select p.id::text,i.item_code from stock_v2.job_card_part p join stock_v2.item i using(item_id) where p.job_id=${job.id}::uuid`:[];
+    for(const line of catalogueLines){
+     const sameLine=savedLines.some((r:any)=>r.id===String(line.part_id)&&r.item_code===line.item_code);
+     if(sameLine)continue;
+     const conflict=existing.find((r:any)=>r.kind==='part'&&r.item_code===line.item_code&&(r.source||r.stage==='Awaiting PO Approval'));
+     if(conflict)throw Error("Job Card "+conflict.job_number+" already has an unconfirmed requirement for "+conflict.description+". Open the existing line.");
+    }
+
+    if(editing){
+      const old=await tx`select p.id::text,i.item_code,p.category_id::text,p.requested_quantity::float8,p.unit_price::float8,p.price_supplier_id::text,
+        exists(select from stock_v2.job_purchase_line l where l.part_id=p.id)
+        or exists(select from stock_v2.job_order_allocation a join stock_v2.approval_document d on d.id=a.document_id where a.part_id=p.id and d.status not in ('rejected','cancelled'))
+        or exists(select from stock_v2.job_part_quote q where q.part_id=p.id)
+        or exists(select from stock_v2.job_part_reservation_event r where r.part_id=p.id)
+        or exists(select from cash_book.job_expense e where e.part_id=p.id)
+        or exists(select from stock_v2.job_part_cancellation c where c.part_id=p.id)
+        or exists(select from stock_v2.approval_document a where a.payload->>'source_job_card_id'=p.job_id::text and a.status not in ('cancelled','rejected') and exists(select from jsonb_array_elements(a.payload->'lines') x where x->>'item_code'=i.item_code)) as linked
+        from stock_v2.job_card_part p join stock_v2.item i using(item_id) where p.job_id=${job.id}::uuid for update of p`;
+      for(const prior of old){
+        const next=parts.find((r:any)=>String(r.part_id)===prior.id);
+        if(next&&prior.linked&&!existing.some((r:any)=>r.key==='P'+prior.id&&r.source)
+         &&(prior.unit_price!==(next.unit_price??null)||prior.price_supplier_id!==(next.price_supplier_id==null?null:String(next.price_supplier_id))))
+         throw Error("A covered line has no editable price. Return a pending PO for correction first.");
+        if(prior.linked&&(!next||next.item_code!==prior.item_code||String(next.category_id)!==prior.category_id||next.quantity!==prior.requested_quantity))throw Error("Keep the part and quantity of a line that already has a transaction or quote.");
+        if(!next)await tx`delete from stock_v2.job_card_part where id=${prior.id}::bigint`;
+      }
+    }
+    for(const part of parts){
+      if(part.kind==="sample"||part.kind==="repair"){
+       await tx`select stock_v2.save_supplier_line(${user.id}::uuid,${job.id}::uuid,${tx.json(part)}::jsonb)`;
+       continue;
+      }
+      if(editing&&part.part_id){
+        const [saved]=await tx`update stock_v2.job_card_part p set item_id=i.item_id,category_id=${part.category_id},requested_quantity=${part.quantity},unit_price=${part.unit_price??null},price_supplier_id=${part.price_supplier_id??null}::bigint,sample_details=${part.sample_details?.trim()||null},line_purpose=${part.line_purpose?.trim()||description}
+          from stock_v2.item i where p.id=${part.part_id}::bigint and p.job_id=${job.id}::uuid and i.item_code=${part.item_code} and i.active returning p.id`;
+        if(!saved)throw Error("Reload the Job Card before editing this line.");
+        continue;
+      }
+      const [line]=await tx`insert into stock_v2.job_card_part(job_id,item_id,requested_quantity,sample_details,category_id,unit_price,price_supplier_id,line_purpose)
+        select ${job.id}::uuid,item_id,${part.quantity},${part.sample_details?.trim()||null},${part.category_id},${part.unit_price??null},${part.price_supplier_id??null}::bigint,${part.line_purpose?.trim()||description}
+        from stock_v2.item where item_code=${part.item_code} and active returning id`;
+      if(!line)throw Error("Choose an active catalogue part.");
+    }
+    return job;
+   });
+   return reply({success:true,result});
+  }
+  const queueReceipt=async(id:string,payload:any)=>{
+   body.operation_id=id;
+   const result=await transaction(async tx=>{
+    const replacesId=body.replaces_id??null;
+    const tripId=body.town_trip_id??null;
+    if(replacesId){
+     const [source]=await tx`select id from stock_v2.receipt_verification
+       where id=${replacesId}::uuid and submitted_by=${user.id}::uuid and status='returned'
+       and receipt_action=${body.action}::text and town_trip_id is not distinct from ${tripId}::uuid for update`;
+     if(!source)throw Error("This receipt is unavailable for correction.");
+    }
+    if(tripId){
+     const lines=body.action==="multi_po_dnote"?payload.lines:body.action==="combined_grv"?payload.po_allocations:null;
+     if(!Array.isArray(lines)||!lines.length)throw Error("Select collected purchase order lines for this trip.");
+     const [checked]=await tx`select bool_and(exists(
+       select 1 from stock_v2.order_line l join stock_v2.town_trip_order e using(order_id)
+       where l.order_line_id=(line->>'order_line_id')::bigint and e.trip_id=${tripId}::uuid and e.outcome='collected'
+     )) as allowed from jsonb_array_elements(${tx.json(lines)}::jsonb) as line`;
+     if(!checked.allowed)throw Error("Every purchase order line must belong to a collected order on this trip.");
+    }
+    const [receipt]=await tx`insert into stock_v2.receipt_verification(id,receipt_action,payload,submitted_by,replaces_id,town_trip_id)
+      values(${id}::uuid,${body.action}::text,${tx.json(payload)}::jsonb,${user.id}::uuid,${replacesId}::uuid,${tripId}::uuid)
+      returning id,request_number,status`;
+    return receipt;
+   });
+   return reply({success:true,result});
+  };
+  if(body?.action==="decide_receipt"){
+   await db`select stock_v2.workflow_require(${user.id}::uuid,true)`;
+   const id=String(body.receipt_id??"");
+   const reason=typeof body.reason==="string"?body.reason.trim():"";
+   if(!/^[-a-f0-9]{36}$/i.test(id)||!/^[-a-f0-9]{36}$/i.test(String(body.operation_id??""))
+    ||!["verify","return"].includes(body.decision)||(body.decision==="return"&&reason.length<5))
+    return reply({error:"Select a receipt and enter a reason when returning it."},400);
+   const result=await transaction(async tx=>{
+    await tx`select set_config('jspl.receiving_trip',t.id::text,true) from stock_v2.receipt_verification v join stock_v2.town_trip t on t.id=v.town_trip_id where v.id=${id}::uuid and t.line_plan`;
+    const [row]=await tx`select stock_v2.buying_decide_receipt(${user.id}::uuid,${id}::uuid,${body.decision},${reason||null}) as posting`;
+    const posting=row.posting;
+    if(posting.document_id)posting.document_number=(await tx`select stock_v2.business_number(${posting.document_id}::bigint) as number`)[0].number;
+    return body.decision==="return"?{id,status:"returned"}:{id,status:"posted",posting};
+   });
+   return reply({success:true,result});
+  }
   if(body?.action==='balance_details_save'){
    const [permission]=await db`select stock_v2.can_edit_balance_details(${user.id}::uuid) as allowed`;
    if(!permission.allowed)return reply({error:'Stock balance editing permission required'},403);

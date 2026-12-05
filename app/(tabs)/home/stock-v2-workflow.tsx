@@ -28,7 +28,7 @@ import { supabase } from "../../../supabase";
 const endpoint=stockV2Endpoint;
 type ChemicalActive={name:string;amount:string;unit:"g/L"|"g/kg"};
 type ChemicalActiveRow={item_code:string;active_name:string;concentration:number;concentration_unit:"g/L"|"g/kg"};
-type Item={is_foliar?:boolean;item_code:string;item_name:string;base_unit:string;active:boolean;opening_heyshott_quantity:number|null;opening_ao_quantity:number|null;historical_unit_cost:number|null;quantity:number;ao_quantity:number;input_type:string|null;input_category:string|null;active_ingredient:string|null;last_purchase_price:number|null;weighted_average_price:number|null;last_purchase_supplier:string|null};
+type Item={owner_quantities?:Record<string,number>;is_foliar?:boolean;item_code:string;item_name:string;base_unit:string;active:boolean;opening_heyshott_quantity:number|null;opening_ao_quantity:number|null;historical_unit_cost:number|null;quantity:number;ao_quantity:number;input_type:string|null;input_category:string|null;active_ingredient:string|null;last_purchase_price:number|null;weighted_average_price:number|null;last_purchase_supplier:string|null};
 type OrderLine={owner_code:string;contract_id:number|null;order_id:number;order_number:string;supplier_name:string;item_code:string;item_name:string;base_unit:string;ordered_quantity:number;received_quantity:number;ordered_unit_price:number|null;status:string};
 type SprayLine={owner_code:string;owner_name:string;issue_enabled:boolean;job_id:number;external_tracecode_id:number;tracecode_name:string;item_code:string;item_name:string;area_ha:number;rate_per_ha:number;planned_quantity:number;issued_quantity:number;status:string};
 type Doc={document_id:number;document_type:string;document_number:string;item_name:string;quantity:number;tracecode_name:string|null};
@@ -135,7 +135,16 @@ export default function StockV2Workflow(){
  const showOtherColumn=showEquipmentColumn&&lines.some(l=>l.equipment_id==="other");
  const missingActiveCount=activesReady?products.filter(activeMissing).length:0;
  const activeDescription=(p:Item)=>chemicalActives[p.item_code]?.map(a=>a.name+" "+a.amount+" "+displayConcentration(a.unit)).join(" + ")||"—";
- const issueStock=(p?:Item)=>{const n=Number(ownerCode==="AO"?p?.ao_quantity:p?.quantity);return Number.isFinite(n)?Math.max(0,n):0};
+ const issueStock=(p?:Item)=>available(p,ownerCode);
+ const directInputs=products.filter(p=>p.active&&!requiresLubricantJobCard(p)&&equipmentIssueKind(p)!=='DIESEL');
+ const issueType=(p:Item)=>p.input_type?.trim()||'Unclassified';
+ const availableInputs=(line:Line)=>directInputs.filter(p=>!lines.some(l=>l.id!==line.id&&l.item_code===p.item_code));
+ const changeIssueType=(line:Line,type:string)=>{
+  const product=products.find(p=>p.item_code===line.item_code);
+  if(product&&type&&issueType(product)!==type)setLines(rows=>rows.map(l=>l.id===line.id?{...emptyLine(l.id),input_type:type}:l));
+  else changeLine(line.id,'input_type',type);
+  setPickerLine(null);resetEdit();
+ };
  const stockLabel=(p:Item)=>issueStock(p).toLocaleString("en-GB",{minimumFractionDigits:3,maximumFractionDigits:3})+" "+p.base_unit;
  const inputTypes=[...new Set(products.filter(p=>(!categoryFilter||p.input_category===categoryFilter)&&(stockFilter==="all"||(stockFilter==="stock"?(p.quantity>0||p.ao_quantity>0):(p.quantity<=0&&p.ao_quantity<=0)))).map(x=>x.input_type).filter((x):x is string=>!!x))].sort();
  const inputCategories=[...new Set(products.filter(p=>(!typeFilter||p.input_type===typeFilter)&&(stockFilter==="all"||(stockFilter==="stock"?(p.quantity>0||p.ao_quantity>0):(p.quantity<=0&&p.ao_quantity<=0)))).map(x=>x.input_category).filter((x):x is string=>!!x))].sort();

@@ -7,7 +7,7 @@ import {stockMutation,stockRequest} from '@/utils/stock-workflow';
 import {isChemical,isFertilizer,hasStockMeasure,stockMeasure,concentrationUnit,displayConcentration} from '@/supabase/functions/_shared/stock-product-measures';
 
 export type StockProduct={item_code:string;item_name:string;base_unit:string;input_type:string;input_category:string;pastel_stock_code:string|null;version:number;active:boolean;is_foliar?:boolean;actives:{name:string;amount:string;unit:string}[]};
-export function StockProductEditor({product,initialName='',detailsOnly=false,onCancel,onSaved}:{product:StockProduct|null;initialName?:string;detailsOnly?:boolean;onCancel:()=>void;onSaved:(product:StockProduct)=>void|Promise<void>}){
+export function StockProductEditor({product,initialName='',detailsOnly=false,standalonePurchase=false,onCancel,onSaved}:{product:StockProduct|null;initialName?:string;detailsOnly?:boolean;standalonePurchase?:boolean;onCancel:()=>void;onSaved:(product:StockProduct)=>void|Promise<void>}){
  const [catalog,setCatalog]=useState<{items:StockProduct[];can_create:boolean;can_edit:boolean;can_edit_balance_details?:boolean}|null>(null);
  const [type,setType]=useState(product?.input_type??''),[category,setCategory]=useState(product?.input_category??''),[name,setName]=useState(product?.item_name??initialName),[unit,setUnit]=useState(hasStockMeasure(product?.input_type)?stockMeasure(product?.base_unit):product?.base_unit??''),[pastel,setPastel]=useState(product?.pastel_stock_code??'');
  const [actives,setActives]=useState(product?.actives??[]),[newActive,setNewActive]=useState(''),[newActiveIndex,setNewActiveIndex]=useState<number|null>(null),[confirmType,setConfirmType]=useState<string|null>(null);
@@ -40,7 +40,8 @@ export function StockProductEditor({product,initialName='',detailsOnly=false,onC
   }catch(e){setError((e as Error).message);if((e as {confirmed?:boolean}).confirmed)setPending(null)}finally{setBusy(false)}
  };
  const allowed=detailsOnly?catalog?.can_edit_balance_details:product?catalog?.can_edit:catalog?.can_create;
- const valid=!!(unit&&(detailsOnly||(type&&category&&name.trim()&&!duplicates.length))&&(!measured||stockMeasure(unit))&&(product||unit!=='UNVERIFIED')&&(!chemical||product||actives.length)&&(!withActives||actives.every(a=>a.name.trim()&&Number.isFinite(Number(a.amount))&&Number(a.amount)>0&&a.unit===expectedUnit))&&new Set(actives.map(a=>normalized(a.name))).size===actives.length);
+ const purchaseTypes=['Chemical','Fertilizer','Seed','Lubricants','Fuel','Welfare'];
+ const valid=(!standalonePurchase||(purchaseTypes.includes(type)&&(type!=='Fuel'||normalized(name)==='petrol')))&&!!(unit&&(detailsOnly||(type&&category&&name.trim()&&!duplicates.length))&&(!measured||stockMeasure(unit))&&(product||unit!=='UNVERIFIED')&&(!chemical||product||actives.length)&&(!withActives||actives.every(a=>a.name.trim()&&Number.isFinite(Number(a.amount))&&Number(a.amount)>0&&a.unit===expectedUnit))&&new Set(actives.map(a=>normalized(a.name))).size===actives.length);
  return <Modal visible onRequestClose={()=>!locked&&onCancel()}><ScrollView contentContainerStyle={S.page} keyboardShouldPersistTaps="handled">
  <StockV2Header title={detailsOnly?'Edit Stock Details':product?'Edit Product':'New Product'} backLabel="← Return" onStock={()=>!locked&&onCancel()}/>
  {error?<Text style={S.error}>{error}</Text>:null}
@@ -48,7 +49,7 @@ export function StockProductEditor({product,initialName='',detailsOnly=false,onC
  {catalog&&!allowed?<Text style={S.error}>You do not have permission to {product?'edit':'create'} products.</Text>:null}
  <View style={S.card}>
  {detailsOnly?<Text style={S.title}>{name}</Text>:<>
- <Select label="Type" value={type} disabled={locked} options={options([...(catalog?.items.map(p=>p.input_type)??[]),'Chemical','Fertilizer','Seed','Packaging',type])} onChange={v=>changeType(String(v??''))}/>
+ <Select label="Type" value={type} disabled={locked} options={options(standalonePurchase?purchaseTypes:[...(catalog?.items.map(p=>p.input_type)??[]),'Chemical','Fertilizer','Seed','Packaging',type])} onChange={v=>changeType(String(v??''))}/>
  <Select label="Category" value={category} disabled={locked||!type} options={options([...(catalog?.items.filter(p=>p.input_type===type).map(p=>p.input_category)??[]),...(type===product?.input_type?[product?.input_category??'']:[])])} onChange={v=>setCategory(String(v??''))}/>
  {!locked?<Field label={product?'Product Name / Rename':'Product Name'} value={name} onChange={setName}/>:<Text>{name}</Text>}
  {standalonePurchase&&type==='Fuel'?<Text style={S.muted}>Petrol is the only fuel available on a purchase order without a Job Card.</Text>:null}

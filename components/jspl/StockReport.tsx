@@ -15,7 +15,7 @@ export function StockReport<Row>({title,rows,columns,measures=[],groupKey,compac
  const summary=visible.length+' rows'+(measures.length?totals.map(t=>' · '+t.group+' '+measures.map(k=>columns.find(c=>c.key===k)!.title+': '+t.totals[k].toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3})).join(' · ')).join(''):'');
  const data=visible.map(r=>Object.fromEntries(columns.map(c=>[c.key,reportValue(r,c)])));
  const totalRows=measures.length?totals.map(t=>{const row:Record<string,unknown>={[columns[0].key]:'Total'+(t.group?' · '+t.group:'')};for(const k of measures)row[k]=t.totals[k];return row}):[];
- const exportColumns=columns.filter(c=>!c.onPress);
+ const exportColumns=columns.filter(c=>!c.onPress||c.exportValue);
  const html=reportHTML(title,exportColumns,data,compact?visible.length+' products':summary);
  const run=(fn:()=>void)=>{try{setError('');fn()}catch(e){setError((e as Error).message)}};
  return <View style={{gap:12}}><View style={S.row}><StockButton title="Print" onPress={()=>setPreview(true)}/><StockButton title="Export to Excel (.xlsx)" onPress={()=>run(()=>labourExportXLSX(title,exportColumns.map(c=>({label:c.title,field:c.key})),[...data,...totalRows]))}/>{(!compact||Object.values(filters).some(Boolean))?<StockButton title={compact?'Clear filters':'Clear Report Filters'} onPress={()=>setFilters({})}/>:null}</View>{!compact?<Text>{summary}</Text>:null}{error?<Text style={S.error}>{error}</Text>:null}

@@ -14,6 +14,15 @@ const readings = {
 // Optional display-only fixtures. Every Supabase request from this context is
 // intercepted, including Auth. No fixture session or write reaches the project.
 async function displayFixture(context,role,configure){
+  if(process.env.BUYING_TEST_EXPORT){
+    const fs=require('fs'),path=require('path'),root=path.resolve(process.env.BUYING_TEST_EXPORT);
+    await context.route(site+'/**',route=>{
+      const requested=path.resolve(root,'.'+decodeURIComponent(new URL(route.request().url()).pathname));
+      if(requested!==root&&!requested.startsWith(root+path.sep))return route.abort();
+      const file=[requested,requested+'.html',path.join(requested,'index.html')].find(p=>fs.existsSync(p)&&fs.statSync(p).isFile());
+      return file?route.fulfill({path:file}):route.fulfill({status:404,body:''});
+    });
+  }
   const user={id:'00000000-0000-4000-8000-000000000001',email:'screen@example.invalid',aud:'authenticated',user_metadata:{},app_metadata:{}};
   const session={user,access_token:'display-fixture-only',token_type:'bearer',refresh_token:'display-fixture-only',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600};
   const admin=role==='admin', buyer=admin||role==='buyer', stores=role==='stock', driver=role==='driver';
@@ -45,6 +54,7 @@ async function displayFixture(context,role,configure){
     equipment_catalog:{rows:[{vehicle_id:2,vehicle_name:'Petrol bike',fuel_type:'PETROL'}]},chemical_actives:{rows:[]},
     snapshot:{issue_companies:[{owner_code:'JS',company_name:'JS Farm'},{owner_code:'C73',company_name:'Third company'}],items:[lubricant,petrol,mineral],sprays:[],documents:[],orders:[]},
     stock_access:{access},cash_book:book,
+    job_destination:{rows:[]},job_requirements:{rows:[],progress:[],owners:[],suppliers:[],access},
     cash_book_supplier_invoices:{invoices:[],creditOptions:[]},outstanding_issues:{counts:{outstanding_parts:1,po_approvals:1,pending_collections:1,cash_drafts:1,unreconciled_advances:1,returned_receipts:2},returned:[{...returned,reference:'OLD-72',assigned_to:'Screen admin',can_correct:true},{id:'different-user',request_number:71,reference:'OTHER-71',assigned_to:'Other submitter',decision_reason:'Check quantity',can_correct:false}]},
     job_cards:{cards:[oilCard,serviceCard,clearedCard],suppliers:[{supplier_id:'61',supplier_name:'Screen supplier'},{supplier_id:'62',supplier_name:'Second supplier'}],can_create:buyer,can_buy:buyer||admin,can_main:admin,can_reserve:buyer||stores,
       vehicles:[{vehicle_id:11,vehicle_name:'Screen test tractor',vehicle_type_id:4,vehicle_type:'Tractor',type_code:'TRA',owner_name:'Screen owner',owner_code:'JS',catalogue_group:'vehicle'}],
