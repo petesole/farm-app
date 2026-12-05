@@ -87,7 +87,7 @@ jobs:
         run: |
           git ls-files | grep -Ei '(service[-_.]?worker|(^|/)sw\.js|workbox|manifest\.webmanifest)' || true
           git grep -nEi 'serviceWorker|service-worker|workbox|caches\.open' -- app components lib utils public scripts || true
-      - name: Check the public homepage through Zimbabwe networks
+      - name: Check the public homepage from a Zimbabwe or Johannesburg probe
         run: |
           node --input-type=module <<'NODE'
           const api='https://api.globalping.io/v1/measurements';
@@ -97,9 +97,16 @@ jobs:
           const expected=entry(await (await fetch(ref)).text());
           if (!expected) throw Error('Cannot determine reference entry');
           const request={type:'http',target:site,locations:[{country:'ZW',limit:2}],measurementOptions:{protocol:'HTTPS',request:{method:'GET',path:'/'}}};
-          const response=await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(request)});
-          const ticket=await response.json();
-          if(!response.ok) throw Error('ZW probe unavailable: '+JSON.stringify(ticket));
+          async function measure(body) {
+            const response=await fetch(api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+            return response.json();
+          }
+          let ticket=await measure(request);
+          if(ticket.error?.type==='no_probes_found') {
+            console.log('No Zimbabwe probe available. Checking Johannesburg as a regional comparison.');
+            ticket=await measure({...request, locations:[{city:'Johannesburg',country:'ZA',limit:2}]});
+          }
+          if(!ticket.id) throw Error('Regional probe unavailable: '+JSON.stringify(ticket));
           console.log('Public measurement',ticket.id,'Expected',expected);
           for(let attempt=0;attempt<20;attempt++){
             await new Promise(done=>setTimeout(done,1500));
@@ -112,10 +119,10 @@ jobs:
               const bundle=entry(result.rawBody||'');
               console.log(JSON.stringify({country:probe.country,city:probe.city,network:probe.network,status:result.statusCode,entry:bundle,edge:result.headers?.['cf-ray']}));
               if(result.statusCode!==200 || !bundle) throw Error('Cannot verify regional homepage');
-              if(bundle!==expected) throw Error('Zimbabwe homepage differs from promoted deployment');
+              if(bundle!==expected) throw Error('Regional homepage differs from promoted deployment');
               checked++;
             }
-            if(!checked) throw Error('No Zimbabwe probe returned a homepage');
+            if(!checked) throw Error('No regional probe returned a homepage');
             process.exit(0);
           }
           throw Error('Regional measurement timed out');
