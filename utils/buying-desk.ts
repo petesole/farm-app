@@ -1,0 +1,47 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {supabase} from '@/supabase';
+import {stockUUID} from '@/utils/stock-workflow';
+
+export type Option = {id:string;label:string};
+export type BuyingLine = {id:string;number:number;origin:'job'|'direct';status:string;version:number;owner:string;supplier:string;
+  position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;date:string;reason:string|null};
+export type PurchaseLine = {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
+  quantity:number;price:number;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
+  bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
+export type Repair = {id:number;key:string;job_number:number;item:string;destination:string;ref:string;supplier:string|null;
+  sent:string|null;closed:string|null;declined:string|null;quote:string|null;ready:boolean;trip:string|null;stage:string};
+export type TownTrip = {id:string;number:number;date:string;version:number;closed:boolean;driver:string;
+  lines:{line:number;po:number;reference:string;supplier:string;item:string;quantity:number;basis:string;price:number;collected:number|null}[];
+  repairs:{repair:number;item:string;supplier:string;movement:string;outcome:string|null;po:number|null;reference:string|null}[];
+  payments:{po:number;amount:number;reference:string|null}[]};
+export type Desk = {access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
+  trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[]};
+
+async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
+  const {data,error}=await supabase.rpc('jspl_buying_desk',{p_command:command,p_payload:payload,p_operation:operation??null});
+  if(error) throw Object.assign(new Error(error.message),{code:error.code});
+  return data;
+}
+export const getBuyingDesk=():Promise<Desk>=>rpc('snapshot');
+const pendingSaves=new Map<string,Promise<any>>();
+export async function buyingChange(command:string,payload:Record<string,unknown>){
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!session) throw Error('Please sign in');
+  const key='buying:'+session.user.id+':'+JSON.stringify([command,payload]);
+  const existing=pendingSaves.get(key);
+  if(existing)return existing;
+  const save=(async()=>{
+    const id=(await AsyncStorage.getItem(key))??stockUUID();
+    await AsyncStorage.setItem(key,id);
+    try{
+      const result=await rpc(command,payload,id);
+      await AsyncStorage.removeItem(key);
+      return result;
+    }catch(error){
+      if((error as {code?:string}).code) await AsyncStorage.removeItem(key);
+      throw error;
+    }
+  })();
+  pendingSaves.set(key,save);
+  try{return await save;}finally{pendingSaves.delete(key);}
+}

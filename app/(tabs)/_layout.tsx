@@ -70,7 +70,7 @@ export default function TabsLayout() {
         setCanIrrigation(irrigationAccess);
         setCanPastel(pastelAccess);
         setCanJobs(jobsAccess);
-        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || pastelAccess || jobsAccess);
+        setLoggedIn(admin || fuelAccess || labourAccess || irrigationAccess || stockAccess || buyingAccess || workshopAccess || driverAccess || pastelAccess || jobsAccess);
       } catch {
         if (!alive) return;
         setLoggedIn(false);
@@ -147,7 +147,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="fuel" options={{ title: "Fuel", href: canFuel ? "/fuel" : null }} />
       <Tabs.Screen name="stock-test" options={{ href: canStock ? "/stock-test" : null }} />
       <Tabs.Screen name="stock-dashboard" options={{ href: null }} />
-      <Tabs.Screen name="buying" options={{ href: canBuy || isAdmin ? "/buying" : null }} />
+      <Tabs.Screen name="buying" options={{ href: canBuy || canStock || isAdmin ? "/buying" : null }} />
       <Tabs.Screen name="job-cards" options={{ href: canWorkshop || canBuy || canStock || isAdmin ? "/job-cards" : null }} />
       <Tabs.Screen name="town-trips" options={{ href: canDrive || canBuy || isAdmin ? "/town-trips" : null }} />
       <Tabs.Screen name="labour" options={{ title: "Labour", href: canLabour && !isAdmin ? "/labour" : null }} />

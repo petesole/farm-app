@@ -8,7 +8,8 @@ import {StockButton as Button,StockField as Field,StockDateField,StockSelect as 
 import {stockMutation,stockRequest} from '@/utils/stock-workflow';
 import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import type {ReportColumn} from '@/utils/stock-report';
-import {stockParent} from '@/utils/stock-navigation';
+import {buyingChange} from '@/utils/buying-desk';
+import {stockParent,stockLocation} from '@/utils/stock-navigation';
 
 type Row={key:string;job_id:string;job_number:number;card_type:string;destination:string;kind:'part'|'sample'|'repair';description:string;ref:string|null;category_name:string;part_number:string|null;
  quantity:string;remaining:string;unit_price:string|null;supplier_id:string|null;supplier_name:string|null;owner_code:string|null;sent_on:string|null;declined_on:string|null;returned_on:string|null;verified_quantity:string;quote_ref:string|null;quote_work:string|null};
@@ -27,8 +28,9 @@ function status(r:Row){
  return r.supplier_id?'Ready to order':'Choose supplier';
 }
 function canOrder(r:Row){return Number(r.remaining)>0&&!r.declined_on&&!!r.supplier_id&&(r.kind==='part'||!!r.sent_on)&&(r.kind!=='repair'||(!!r.quote_ref&&r.unit_price!=null));}
-export default function JobRequirements({home=false,initialLine,onDone,outstandingCount}:{home?:boolean;outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
- const params=useLocalSearchParams<{job?:string;from?:string;returnTo?:string}>();
+export default function JobRequirements({home=false,embedded=false,initialLine:requestedLine,onDone,outstandingCount}:{home?:boolean;embedded?:boolean;outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
+ const params=useLocalSearchParams<{job?:string;line?:string;from?:string;returnTo?:string}>();
+ const initialLine=requestedLine??params.line;
  const [data,setData]=useState<Data>();const [scope,setScope]=useState('outstanding');
  const [po,setPO]=useState('');
  const [stage,setStage]=useState(''),[openQty,setOpenQty]=useState('');
@@ -83,15 +85,16 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
   try{
    const payload=command==='amend_open_quantity'?{key:edit?.key,open_quantity:Number(openQty),previous_open:Number(editableQty),previous_total:Number(edit?.quantity)}:command==='submit'?{date:parseJsplDateInput(date),lines:chosen.map(r=>({key:r.key,quantity:Number(selected[r.key].qty),owner:selected[r.key].owner,unit_price:r.unit_price,supplier_id:r.supplier_id}))}:
      {key:edit?.key,supplier_id:supplier||null,unit_price:price.trim()?Number(price):null,reference,work,part_number:number,date:parseJsplDateInput(date)};
-   const res=await stockMutation('job-requirements',{action:'job_requirement',command,payload});
-   if(command==='submit'){setReview(false);setSelected({});setNotice('Sent to Admin · PO request '+res.result.requests.join(', '));}
+   const res=command==='submit'?{result:await buyingChange('submit_jobs',payload)}:await stockMutation('job-requirements',{action:'job_requirement',command,payload});
+   if(command==='submit'){setReview(false);setSelected({});setNotice('Sent to Admin · '+res.result.requests.map((n:number)=>'BO-'+n).join(', '));}
    else{setEdit(null);setNotice('Job Card requirement updated.');}
-   await load();if(initialLine)onDone?.();
+   await load();if(initialLine){if(onDone)onDone();else if(params.returnTo)router.replace(stockParent(params).href);}
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const validDate=!!parseJsplDateInput(date);
- const back=()=>{if(busy)return;if(onDone)onDone();else if(edit)setEdit(null);else if(review)setReview(false);else router.replace(params.returnTo||home?stockParent(params,home).href:'/buying');};
- return <ScrollView contentContainerStyle={S.page}><StockV2Header title={edit?(edit.ref||'Job Card '+edit.job_number):review?'Review supplier POs':'Job Card Requirements'} backLabel={onDone?'← New Job Card':edit||review?'← Requirements':params.returnTo||home?stockParent(params,home).label:'← Buying'} onStock={back}/>
+ const back=()=>{if(busy)return;if(onDone)onDone();else if(params.line&&params.returnTo)router.replace(stockParent(params).href);else if(edit)setEdit(null);else if(review)setReview(false);else router.replace(params.returnTo||home?stockParent(params,home).href:'/buying');};
+ const Container=embedded?View:ScrollView;
+ return <Container {...(embedded?{style:{gap:12}}:{contentContainerStyle:S.page})}>{(!embedded||edit||review)&&<StockV2Header title={edit?(edit.ref||'Job Card '+edit.job_number):review?'Review Buying Orders':'Job Card Requirements'} backLabel={onDone?'← New Job Card':edit||review?'← Requirements':params.returnTo||home?stockParent(params,home).label:'← Buying'} onStock={back}/>}
  {po?<JobOrderSummary reference={po} onClose={()=>setPO('')}/>:null}
  {error?<><Text style={S.error}>{error}</Text><StockRecovery scope="job-requirements" onRecovered={load}/></>:null}{notice?<Text style={S.success}>{notice}</Text>:null}
  {edit?<><Text style={S.title}>Job Card {edit.job_number} · {edit.destination}</Text><Text>{edit.description} · {status(edit)}</Text>
@@ -112,7 +115,7 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  <Text>{rows.some(r=>r.unit_price==null)?'Priced subtotal':'Total'} · {rows.reduce((v,r)=>v+Number(r.unit_price??0)*Number(selected[r.key].qty),0).toFixed(2)}</Text></View>)}
  <Button title="Send to Admin for authorisation" disabled={busy||!validDate||!chosen.length||chosen.some(r=>!canOrder(r)||!selected[r.key].owner||!(Number(selected[r.key].qty)>0&&Number(selected[r.key].qty)<=orderableQuantity(r)))} onPress={()=>void save('submit')}/></>:data?<>
  <View style={S.row}>
- {buy?<Button title="New Job Card" onPress={()=>router.push({pathname:'/job-cards',params:{view:'new',from:'job-requirements'}})}/>:null}
+ {buy?<Button title="New Job Card" onPress={()=>router.push({pathname:'/job-cards',params:{view:'new',from:'job-requirements',...(embedded?{returnTo:stockLocation('/buying',{view:'Job Cards'})}:{})}})}/>:null}
  <Button title={outstandingCount==null?'Outstanding Job Cards':'Outstanding Job Cards ('+outstandingCount+')'} onPress={()=>router.push({pathname:'/job-cards',params:{view:'outstanding',from:'job-requirements'}})}/>
  <Button title="Historical Job Cards" onPress={()=>router.push({pathname:'/job-cards',params:{view:'history',from:'job-requirements'}})}/>
  </View>
@@ -122,7 +125,7 @@ export default function JobRequirements({home=false,initialLine,onDone,outstandi
  {buy&&scope==='outstanding'?<Button title={'Review selected lines ('+chosen.length+')'} disabled={!chosen.length} onPress={()=>{setDate(today());setReview(true)}}/>:null}
  <StockReport key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={params.job&&!linkedJob?[]:visible} renderCell={p=>{
   const r=p.requirement;if(!p.source||!r||!canOrder(r))return null;
-  return <Pressable accessibilityRole="checkbox" accessibilityLabel={'Select '+(r.ref??r.description)+' for PO'} accessibilityState={{checked:!!selected[r.key],disabled:!buy}} disabled={!buy} onPress={()=>toggle(r)}><Text style={S.title}>{selected[r.key]?'☑':'☐'}</Text></Pressable>;
+  return <Pressable accessibilityRole="checkbox" accessibilityLabel={'Select '+(r.ref??r.description)+' for BO'} accessibilityState={{checked:!!selected[r.key],disabled:!buy}} disabled={!buy} onPress={()=>toggle(r)}><Text style={S.title}>{selected[r.key]?'☑':'☐'}</Text></Pressable>;
  }}/>
- </>:null}</ScrollView>;
+ </>:null}</Container>;
 }
