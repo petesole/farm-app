@@ -78,6 +78,8 @@ if(require.main===module)(async()=>{const db=await fixture();let passed=0;
  const {edge}=require('./edge-harness.cjs');
  const catalog=await edge(db,'stock-v2-demo-workflow',fuel)('?equipment_catalog=1');
  await db.exec(fs.readFileSync(root+'/supabase/migrations/20261117044313_stock_product_catalogue.sql','utf8'));
+ const detailsMigration=fs.readdirSync(root+'/supabase/migrations').find(f=>f.endsWith('_stock_balance_product_details.sql'));
+ await db.exec(fs.readFileSync(root+'/supabase/migrations/'+detailsMigration,'utf8'));
  passed+=await require('./products.cjs')(db,admin,fuel);
  check(catalog.status===200&&catalog.body.rows.some(v=>v.vehicle_name==='Tractor A'),'Stock clerk can load shared equipment without vehicle editing rights');
  passed+=await require('./equipment-ui.cjs').testEquipmentUI(db,admin,fuel);

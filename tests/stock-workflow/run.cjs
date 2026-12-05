@@ -19,6 +19,8 @@ const root=require('path').resolve(__dirname,'../..');
  await db.exec(fs.readFileSync(root+'/supabase/migrations/20261114060000_item_active_ingredients.sql','utf8'));
  await db.exec(fs.readFileSync(root+'/supabase/migrations/20261114060001_spray_similar_actives.sql','utf8'));
  await db.exec(fs.readFileSync(root+'/supabase/migrations/20261117044313_stock_product_catalogue.sql','utf8'));
+ const detailsMigration=fs.readdirSync(root+'/supabase/migrations').find(f=>f.endsWith('_stock_balance_product_details.sql'));
+ await db.exec(fs.readFileSync(root+'/supabase/migrations/'+detailsMigration,'utf8'));
  await require('./equipment-fuel.cjs').equipmentSchema(db);
  await q(`select stock_v2.workflow_assign_staff($1,$2,'clerk',true,'Test stock assignment')`,[admin,stock]);
  await q(`select stock_v2.workflow_assign_staff($1,$2,'admin',true,'Test stock admin')`,[admin,stockAdmin]);
