@@ -6,10 +6,13 @@ import {StockButton,StockSelect,stockStyles as S} from './StockWorkflowControls'
 import {labourExportXLSX} from '@/lib/labour-xlsx-export';
 import {printStockSheet} from '@/utils/stock-sheet';
 import {ReportColumn,reportValue,reportRows,reportOptions,reportFilterColumns,reportTotals,reportHTML} from '@/utils/stock-report';
-export function StockReport<Row>({title,rows,columns,initialFilters,measures=[],groupKey,compact=false,renderCell,onVisibleRowsChange,highlightRow}:{initialFilters?:Record<string,string>;compact?:boolean;title:string;rows:readonly Row[];columns:ReportColumn<Row>[];measures?:string[];groupKey?:string;renderCell?:(row:Row,column:ReportColumn<Row>)=>ReactNode;onVisibleRowsChange?:(rows:Row[])=>void;highlightRow?:(row:Row)=>boolean}){
+export function StockReport<Row>({title,rows,columns,initialFilters,primaryFilter,onPrimaryFilterChange,measures=[],groupKey,compact=false,renderCell,onVisibleRowsChange,highlightRow}:{initialFilters?:Record<string,string>;primaryFilter?:string;onPrimaryFilterChange?:(value:string)=>void;compact?:boolean;title:string;rows:readonly Row[];columns:ReportColumn<Row>[];measures?:string[];groupKey?:string;renderCell?:(row:Row,column:ReportColumn<Row>)=>ReactNode;onVisibleRowsChange?:(rows:Row[])=>void;highlightRow?:(row:Row)=>boolean}){
  const [filters,setFilters]=useState<Record<string,string>>(()=>initialFilters??{}),[preview,setPreview]=useState(false),[error,setError]=useState('');
  useEffect(()=>{setFilters(old=>{const next={...old};for(const c of columns)if(next[c.key]&&!reportOptions(rows,columns,old,c.key).includes(next[c.key]))delete next[c.key];return JSON.stringify(next)===JSON.stringify(old)?old:next})},[rows,columns]);
  const visible=useMemo(()=>reportRows(rows,columns,filters),[rows,columns,filters]);
+ const primaryColumn=columns.find(c=>c.key===primaryFilter);
+ const primaryValue=primaryFilter?filters[primaryFilter]??'':'';
+ useEffect(()=>{onPrimaryFilterChange?.(primaryValue)},[primaryValue,onPrimaryFilterChange]);
  useEffect(()=>{onVisibleRowsChange?.(visible)},[visible,onVisibleRowsChange]);
  const totals=reportTotals(visible,columns,measures,groupKey);
  const summary=visible.length+' rows'+(measures.length?totals.map(t=>' · '+t.group+' '+measures.map(k=>columns.find(c=>c.key===k)!.title+': '+t.totals[k].toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3})).join(' · ')).join(''):'');
@@ -18,16 +21,20 @@ export function StockReport<Row>({title,rows,columns,initialFilters,measures=[],
  const exportColumns=columns.filter(c=>!c.onPress||c.exportValue);
  const html=reportHTML(title,exportColumns,data,compact?visible.length+' products':summary);
  const run=(fn:()=>void)=>{try{setError('');fn()}catch(e){setError((e as Error).message)}};
- return <View style={{gap:12}}><View style={S.row}><StockButton title="Print" onPress={()=>setPreview(true)}/><StockButton title="Export to Excel (.xlsx)" onPress={()=>run(()=>labourExportXLSX(title,exportColumns.map(c=>({label:c.title,field:c.key})),[...data,...totalRows]))}/>{(!compact||Object.values(filters).some(Boolean))?<StockButton title={compact?'Clear filters':'Clear Report Filters'} onPress={()=>setFilters({})}/>:null}</View>{!compact?<Text>{summary}</Text>:null}{error?<Text style={S.error}>{error}</Text>:null}
+ function selector(c:ReportColumn<Row>,label:string){
+  const members=reportFilterColumns(columns,c.key);
+  return <StockSelect label={label} value={filters[c.key]??''}
+   options={[{id:'',label:'All'},...reportOptions(rows,columns,filters,c.key).map(v=>({id:v,label:v,searchAlias:members.length>1?v.match(/\d+$/)?.[0]:undefined}))]}
+   onChange={v=>setFilters(f=>({...f,[c.key]:String(v??'')}))}/>;
+ }
+ return <View style={{gap:12}}><View style={S.row}>{primaryColumn&&<View style={{width:260,maxWidth:'100%'}}>{selector(primaryColumn,'Filter '+primaryColumn.title)}</View>}<StockButton title="Print" onPress={()=>setPreview(true)}/><StockButton title="Export to Excel (.xlsx)" onPress={()=>run(()=>labourExportXLSX(title,exportColumns.map(c=>({label:c.title,field:c.key})),[...data,...totalRows]))}/>{(!compact||Object.values(filters).some(Boolean))?<StockButton title={compact?'Clear filters':'Clear Report Filters'} onPress={()=>setFilters({})}/>:null}</View>{!compact?<Text>{summary}</Text>:null}{error?<Text style={S.error}>{error}</Text>:null}
  <ScrollView horizontal><View><View style={{flexDirection:'row',alignItems:'flex-start',backgroundColor:compact?C.background:undefined}}>{columns.map(c=>{
-  const showFilter=c.filterable!==false&&!c.filterWith&&!(compact&&(c.kind==='number'||c.onPress));
+  const showFilter=c.key!==primaryFilter&&c.filterable!==false&&!c.filterWith&&!(compact&&(c.kind==='number'||c.onPress));
   const members=showFilter?reportFilterColumns(columns,c.key):[];
   const label=members.map(column=>column.title).join(' / ');
   return <View key={c.key} style={{width:c.width??155,paddingHorizontal:8,paddingVertical:4}}>
    {(!compact||!showFilter)&&<Text style={{fontWeight:'700',textAlign:compact&&c.kind==='number'?'right':compact&&c.onPress?'center':'left'}}>{c.title}</Text>}
-   {showFilter&&<StockSelect label={compact?label:'Filter '+label} value={filters[c.key]??''}
-    options={[{id:'',label:'All'},...reportOptions(rows,columns,filters,c.key).map(v=>({id:v,label:v,searchAlias:members.length>1?v.match(/\d+$/)?.[0]:undefined}))]}
-    onChange={v=>setFilters(f=>({...f,[c.key]:String(v??'')}))}/>}
+   {showFilter&&selector(c,compact?label:'Filter '+label)}
   </View>;
  })}</View>
  {visible.map((r,i)=><View key={i} style={{flexDirection:'row',alignItems:'center',minHeight:44,borderBottomWidth:1,borderColor:'#d5dfd8',backgroundColor:highlightRow?.(r)?'#fde8e8':(i%2?'#f0f5f1':'#fff')}}>{columns.map(c=>renderCell&&c.filterable===false?<View key={c.key} style={{width:c.width??155,padding:8}}>{renderCell(r,c)}</View>:<Pressable key={c.key} accessibilityRole={c.onPress?'button':undefined} accessibilityLabel={c.onPress?c.title+' '+String(reportValue(r,c)):undefined} disabled={!c.onPress} onPress={()=>c.onPress?.(r)} style={{width:c.width??155,padding:8}}><Text style={c.onPress?{backgroundColor:C.primary,color:'#fff',fontWeight:'700',textAlign:'center',borderRadius:6,paddingVertical:8,paddingHorizontal:5,overflow:'hidden'}:{textAlign:c.kind==='number'?'right':'left'}}>{typeof reportValue(r,c)==='number'?Number(reportValue(r,c)).toLocaleString('en-GB',{minimumFractionDigits:3,maximumFractionDigits:3}):String(reportValue(r,c))}</Text></Pressable>)}</View>)}{!visible.length?<Text>No matching records.</Text>:null}</View></ScrollView>

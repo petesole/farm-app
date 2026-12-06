@@ -7,7 +7,7 @@ import {StockReport} from '@/components/jspl/StockReport';
 import {DirectEditor,IssueEditor,MatchJobNotes,Action} from '@/components/jspl/BuyingOrderEditor';
 import {NewTownTrip,PickTrip,TripDetails} from '@/components/jspl/BuyingTripEditor';
 import JobRequirements from '../job-requirements';
-import {buyingChange,getBuyingDesk,BuyingLine,Desk,JobNote,StockMove,PurchaseLine,Repair,TownTrip} from '@/utils/buying-desk';
+import {buyingChange,getBuyingDesk,BuyingLine,Desk,StockMove,PurchaseLine,Repair,TownTrip} from '@/utils/buying-desk';
 import {displayJsplDate} from '@/utils/jspl-input';
 import {stockLocation} from '@/utils/stock-navigation';
 import {stockRequest} from '@/utils/stock-workflow';
@@ -30,6 +30,7 @@ export default function Buying(){
  const {width}=useWindowDimensions();
  const narrowDesk=width>=701&&width<1000;
  const [desk,setDesk]=useState<Desk>(),[panel,setPanel]=useState<Panel|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [authorisationSupplier,setAuthorisationSupplier]=useState('');
  const [sourcePart,setSourcePart]=useState(''),[moveQty,setMoveQty]=useState('');
  const [notes,setNotes]=useState<Note[]>([]),[cards,setCards]=useState<Card[]>([]),[reason,setReason]=useState(''),[busy,setBusy]=useState(false);
  const saving=useRef(false);
@@ -118,18 +119,33 @@ export default function Buying(){
    return <Text>This record has changed. Reopen it from the list.</Text>;
   }
   if(view==='Job Cards')return <JobRequirements embedded home availability={desk.availability}/>;
-  if(view==='Direct Orders')return <><View style={S.row}><Button title="New Direct Order" onPress={()=>open('direct')}/></View><StockReport title="Direct Orders" rows={desk.bos.filter(b=>b.origin==='direct')} columns={boCols}/></>;
+  if(view==='Direct Orders')return <><View style={S.row}><Button title="New Direct Order" onPress={()=>open('direct')}/></View><StockReport key={view} primaryFilter="item" title="Direct Orders" rows={desk.bos.filter(b=>b.origin==='direct')} columns={boCols}/></>;
   if(view==='BOs'||view==='Authorisations')return <>{view==='Authorisations'&&<View style={S.row}><Button title="Verify receipts" onPress={()=>goto('/stock-v2-approvals',{view:'receipt'})}/><Button title="Earlier PO requests" onPress={()=>goto('/stock-v2-approvals',{view:'po'})}/></View>}
-   {view==='Authorisations'&&desk.moves.some(m=>m.status==='pending')&&<StockReport<StockMove> title="Stock reallocations" rows={desk.moves.filter(m=>m.status==='pending')} columns={[link('item','Review reallocation',r=>r.item,r=>open('reviewMove',r.id),195),col('from','From asset',r=>r.source),col('to','To asset',r=>r.target),col('quantity','Quantity',r=>r.quantity)]}/>}
-   <StockReport title={view} rows={desk.bos.filter(b=>view==='Authorisations'?b.status==='pending':b.status!=='draft')} columns={boCols}/></>;
-  if(view==='POs')return <StockReport title="Purchase Orders" rows={desk.pos} columns={poCols}/>;
+   <StockReport key={view} primaryFilter="supplier" onPrimaryFilterChange={view==='Authorisations'?setAuthorisationSupplier:undefined} title={view} rows={desk.bos.filter(b=>view==='Authorisations'?b.status==='pending':b.status!=='draft')} columns={boCols}/>
+   {view==='Authorisations'&&!authorisationSupplier&&desk.moves.some(m=>m.status==='pending')&&<><Text style={S.title}>Stock reallocations</Text><StockReport<StockMove> title="Stock reallocations" rows={desk.moves.filter(m=>m.status==='pending')} columns={[link('item','Review reallocation',r=>r.item,r=>open('reviewMove',r.id),195),col('from','From asset',r=>r.source),col('to','To asset',r=>r.target),col('quantity','Quantity',r=>r.quantity)]}/></>}</>;
+  if(view==='POs')return <StockReport key={view} primaryFilter="supplier" title="Purchase Orders" rows={desk.pos} columns={poCols}/>;
   if(view==='Town Trips')return <>{admin&&<View style={S.row}><Button title="New town trip" onPress={()=>open('newTrip')}/></View>}<StockReport<TownTrip> title="Town Trips" rows={desk.trips} columns={[
    link<TownTrip>('number','Town trip',r=>'TL-'+r.number,r=>open('trip',r.id)),col('date','Trip date',r=>r.date),col('driver','Driver',r=>r.driver),col('supplier','Suppliers',r=>[...new Set([...r.lines,...r.repairs].map(l=>l.supplier))].join(', '),235),col('status','Status',r=>r.closed?'Completed':'Open')]}/></>;
-  if(view==='Out for Repair')return <StockReport<Repair> title={view} rows={desk.repairs} columns={[link<Repair>('ref','Repair',r=>r.ref,r=>open('repair',r.id)),col('job','Job Card',r=>ref(r.job_number)),col('asset','Asset / trace',r=>r.destination,180),col('item','Item',r=>r.item,210),col('supplier','Supplier',r=>r.supplier,180),col('status','Status',r=>r.stage,180)]}/>;
-  if(view==='Receiving')return <><View style={S.row}><Button title="Receive stock PO" onPress={()=>goto('/stock-v2-po-receiving')}/><Button title="Receive Job Card PO" onPress={()=>goto('/job-order-receiving')}/>{admin&&<Button title="Verify receipt" onPress={()=>goto('/stock-v2-approvals',{view:'receipt'})}/>}</View><StockReport title="Outstanding receipts" rows={desk.pos.filter(p=>p.status==='approved'&&p.received<p.quantity-p.released)} columns={poCols}/></>;
-  if(view==='Outstanding GRVs')return <><View style={S.row}><Button title="Match supplier invoice" onPress={()=>goto('/stock-v2-grv-outstanding')}/></View><StockReport<Note> title={view} rows={notes} columns={[col<Note>('note','Delivery note',r=>r.delivery_note),col('supplier','Supplier',r=>r.supplier_name,200),col('item','Item',r=>r.item_name,220),col('qty','Quantity',r=>r.quantity),col('owner','Stock owner',r=>r.owner_code),col('date','Received',r=>r.document_date)]}/>{desk.job_notes.length>0&&<><Text style={S.title}>Job Card delivery notes</Text><StockReport<JobNote> title="Unbilled Job Card delivery notes" rows={desk.job_notes} columns={[admin?link<JobNote>('note','Delivery note',r=>r.note,r=>open('matchNote',r.receipt+'/'+r.line)):col<JobNote>('note','Delivery note',r=>r.note),col('supplier','Supplier',r=>r.supplier,190),col('item','Item',r=>r.item,205),col('qty','Unbilled qty',r=>r.available),col('asset','Asset / trace',r=>r.destination),col('job','Job Card',r=>ref(r.job_number))]}/></>}</>;
+  if(view==='Out for Repair')return <StockReport<Repair> key={view} primaryFilter="supplier" title={view} rows={desk.repairs} columns={[link<Repair>('ref','Repair',r=>r.ref,r=>open('repair',r.id)),col('job','Job Card',r=>ref(r.job_number)),col('asset','Asset / trace',r=>r.destination,180),col('item','Item',r=>r.item,210),col('supplier','Supplier',r=>r.supplier,180),col('status','Status',r=>r.stage,180)]}/>;
+  if(view==='Receiving')return <><View style={S.row}><Button title="Receive stock PO" onPress={()=>goto('/stock-v2-po-receiving')}/><Button title="Receive Job Card PO" onPress={()=>goto('/job-order-receiving')}/>{admin&&<Button title="Verify receipt" onPress={()=>goto('/stock-v2-approvals',{view:'receipt'})}/>}</View><StockReport key={view} primaryFilter="supplier" title="Outstanding receipts" rows={desk.pos.filter(p=>p.status==='approved'&&p.received<p.quantity-p.released)} columns={poCols}/></>;
+  if(view==='Outstanding GRVs'){
+   const rows=[
+    ...notes.map(n=>({note:n.delivery_note,supplier:n.supplier_name,item:n.item_name,quantity:n.quantity,
+     owner:n.owner_code,date:n.document_date,destination:'',job:'',matchId:''})),
+    ...desk.job_notes.map(n=>({note:n.note,supplier:n.supplier,item:n.item,quantity:n.available,
+     owner:n.owner,date:n.received,destination:n.destination,job:ref(n.job_number),matchId:n.receipt+'/'+n.line})),
+   ];
+   type NoteRow=typeof rows[number];
+   const columns:ReportColumn<NoteRow>[]=[
+    admin?link('note','Delivery note',r=>r.note,r=>r.matchId?open('matchNote',r.matchId):goto('/stock-v2-grv-outstanding')):col('note','Delivery note',r=>r.note),
+    col('supplier','Supplier',r=>r.supplier,200),col('item','Item',r=>r.item,220),col('qty','Qty to invoice',r=>r.quantity),
+    col('owner','Stock owner',r=>r.owner),col('date','Received',r=>r.date),col('asset','Asset / trace',r=>r.destination),col('job','Job Card',r=>r.job),
+   ];
+   return <><View style={S.row}><Button title="Match supplier invoice" onPress={()=>goto('/stock-v2-grv-outstanding')}/></View>
+    <StockReport key={view} primaryFilter="supplier" title={view} rows={rows} columns={columns}/></>;
+  }
   const allocations=parts.filter(p=>p.reserved>0||p.quantity-p.issued-(p.cancelled_quantity??0)>0);
-  return <StockReport<typeof allocations[number]> title="Outstanding allocations" rows={allocations} columns={[link<typeof allocations[number]>('job','Job Card',r=>ref(r.number),r=>goto('/job-cards',{card:r.card,view:'outstanding'})),col('item','Item',r=>r.item_name,210),col('dest','Issue to asset / trace',r=>r.asset,190),col('owner','Stock owner',r=>r.owner_code),col('request','Required',r=>r.quantity),col('reserved','Reserved',r=>r.reserved),col('stock','Available',r=>r.available),col('issued','Issued',r=>r.issued),link('reassign','Reallocation',r=>parts.some(s=>s.card!==r.card&&s.owner_code===r.owner_code&&s.item_code===r.item_code&&s.reserved>0)&&r.quantity-r.issued-r.reserved-(r.cancelled_quantity??0)>0?'Request stock':'',r=>open('move',r.part_id))]}/>;
+  return <StockReport<typeof allocations[number]> key={view} primaryFilter="item" title="Outstanding allocations" rows={allocations} columns={[link<typeof allocations[number]>('job','Job Card',r=>ref(r.number),r=>goto('/job-cards',{card:r.card,view:'outstanding'})),col('item','Item',r=>r.item_name,210),col('dest','Issue to asset / trace',r=>r.asset,190),col('owner','Stock owner',r=>r.owner_code),col('request','Required',r=>r.quantity),col('reserved','Reserved',r=>r.reserved),col('stock','Available',r=>r.available),col('issued','Issued',r=>r.issued),link('reassign','Reallocation',r=>parts.some(s=>s.card!==r.card&&s.owner_code===r.owner_code&&s.item_code===r.item_code&&s.reserved>0)&&r.quantity-r.issued-r.reserved-(r.cancelled_quantity??0)>0?'Request stock':'',r=>open('move',r.part_id))]}/>;
  }
  const panelTitles={direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',cancelBO:'Cancel unused BO balance',cancelPO:'Cancel uncollected PO balance',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
  return <ScrollView contentContainerStyle={S.page}><StockV2Header title={panel?panelTitles[panel.kind]:'Buying'} {...(panel?{backLabel:'← '+view,onStock:()=>{if(!busy){setPanel(null);if(params.bo)router.setParams({bo:''})}}}:{dashboard:true,allowMain:desk?.access.can_main})}/>

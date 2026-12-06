@@ -6,17 +6,60 @@ process.env.BUYING_TEST_URL = 'http://127.0.0.1:43731';
 process.env.BUYING_TEST_EXPORT = path.resolve(process.env.BUYING_TEST_EXPORT || 'dist');
 const {displayFixture} = require('./buying-development-browser.cjs');
 
+async function checkListFilters(page) {
+  const screens=[
+    ['Job Cards','Asset / trace','Pump A','Pump B'],
+    ['Direct Orders','Item','Bearing A','Bearing B'],
+    ...['BOs','Authorisations','POs','Out for Repair','Receiving','Outstanding GRVs'].map(tab=>[tab,'Supplier','Supplier A','Supplier B']),
+    ['Allocations','Item','Gear Oil','Service filter'],
+  ];
+  for(const [tab,label,keep,exclude] of screens){
+    await page.getByRole('tab',{name:tab,exact:true}).click();
+    const filter=page.getByRole('textbox',{name:'Filter '+label,exact:true});
+    await filter.fill(keep);
+    await page.getByRole('button',{name:keep,exact:true}).click();
+    await page.getByText(keep,{exact:true}).first().waitFor();
+    assert.equal(await page.getByText(exclude,{exact:true}).count(),0,tab+' excluded value');
+    if(tab==='Outstanding GRVs'){
+      await page.getByText('DN-stock-A',{exact:true}).waitFor();
+      await page.getByText('DN-job-A',{exact:true}).waitFor();
+      const download=page.waitForEvent('download');
+      await page.getByRole('button',{name:'Export to Excel (.xlsx)',exact:true}).click();
+      const file=await (await download).path();
+      const workbook=require('node:fs').readFileSync(file).toString('utf8');
+      assert(workbook.includes('DN-stock-A')&&workbook.includes('DN-job-A')&&!workbook.includes('DN-job-B'));
+      await page.getByRole('button',{name:'Print',exact:true}).click();
+      const printable=page.frameLocator('iframe[title$=" preview"]');
+      await printable.getByText('DN-job-A',{exact:true}).waitFor();
+      assert.equal(await printable.getByText(exclude,{exact:true}).count(),0);
+      await page.getByText('Close Preview',{exact:true}).click();
+      assert.equal(await filter.inputValue(),keep);
+    }
+    await page.getByRole('button',{name:'Clear Report Filters',exact:true}).click();
+    await page.getByText(exclude,{exact:true}).first().waitFor();
+  }
+  console.log('PASS nine Buying list filters, combined GRVs, filtered print and Excel');
+}
+
 async function check(browser, role) {
   const context = await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block'});
   try {
     await context.route('**/*',route=>route.abort());
-    await displayFixture(context,role);
+    await displayFixture(context,role,lookups=>{
+      lookups.outstanding_dnotes={rows:[{delivery_note:'DN-stock-A',supplier_name:'Supplier A',item_name:'Bearing A',quantity:3,owner_code:'JS',document_date:'2026-12-06'}]};
+    });
     const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
     const access = {is_admin:role==='admin',is_stock:role!=='buyer',is_buyer:role!=='stock',can_main:role==='admin'};
-    const desk = {access,bos:[],pos:[],trips:[],repairs:[],drivers:[],items:[],owners:[],suppliers:[],contracts:[],availability:[],job_notes:[],moves:[]};
+    const samples=['A','B'].map((suffix,i)=>({supplier:'Supplier '+suffix,item:'Bearing '+suffix,destination:'Pump '+suffix,id:'doc-'+suffix,number:i+1,position:1,origin:'direct',status:'pending',available:2,authorised:2,job_number:i+1,owner:'JS'}));
+    const desk = {access,bos:samples,pos:samples.map((s,i)=>({...s,id:i+1,reference:'PO-'+(i+1),po:i+1,status:'approved',quantity:2,received:0,released:0})),trips:[],
+      repairs:samples.map((s,i)=>({...s,id:i+1,ref:'REP-'+(i+1),stage:'At supplier'})),
+      job_notes:samples.map((s,i)=>({...s,receipt:s.id,line:i+1,note:i?'DN-job-B':'DN-job-A',available:2})),
+      drivers:[],items:[],owners:[],suppliers:[],contracts:[],availability:[],moves:[]};
+    const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
+      description:s.item,card_type:'Irrigation',category_name:'Bearings'}));
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
     await context.route('**/*stock-buying-development*',r=>new URL(r.request().url()).searchParams.has('job_requirements')
-      ? r.fulfill({headers,json:{rows:[],progress:[],owners:[],suppliers:[],access}}) : r.fallback());
+      ? r.fulfill({headers,json:{rows:[],progress,owners:[],suppliers:[],access}}) : r.fallback());
     const page = await context.newPage();
     const faults=[];
     page.on('pageerror',e=>faults.push(e.message));
@@ -39,6 +82,7 @@ async function check(browser, role) {
       assert(bounds.at(-1).x+bounds.at(-1).w-bounds[0].x>width-72);
       assert(Math.max(...bounds.map(t=>t.w))-Math.min(...bounds.map(t=>t.w))<2);
     }
+    if(role==='admin')await checkListFilters(page);
     await page.getByRole('tab',{name:'Direct Orders',exact:true}).click();
     await page.getByRole('button',{name:'New Direct Order',exact:true}).click();
     await page.getByText('Stock owner',{exact:true}).first().waitFor();

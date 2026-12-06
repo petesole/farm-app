@@ -131,7 +131,7 @@ export default function JobRequirements({home=false,embedded=false,availability=
  {scope==='outstanding'?<Select label="Line status" value={stage||null} options={[{id:'',label:'All statuses'},...statuses.map(id=>({id,label:id}))]} onChange={v=>setStage(String(v??''))}/>:null}
  {params.job&&!linkedJob?<Button title="Show all Job Cards" onPress={()=>router.setParams({job:''})}/>:null}
  {buy&&scope==='outstanding'?<Button title={'Review selected lines ('+chosen.length+')'} disabled={!chosen.length} onPress={()=>{setDate(today());setReview(true)}}/>:null}
- <StockReport key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={params.job&&!linkedJob?[]:visible} renderCell={p=>{
+ <StockReport primaryFilter="destination" key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={params.job&&!linkedJob?[]:visible} renderCell={p=>{
   const r=p.requirement;if(!p.source||!r||!canOrder(r))return null;
   return <Pressable accessibilityRole="checkbox" accessibilityLabel={'Select '+(r.ref??r.description)+' for BO'} accessibilityState={{checked:!!selected[r.key],disabled:!buy}} disabled={!buy} onPress={()=>toggle(r)}><Text style={S.title}>{selected[r.key]?'☑':'☐'}</Text></Pressable>;
  }}/>
