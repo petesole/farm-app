@@ -112,7 +112,7 @@ function Button({ label, action, disabled, checked }: {
   label: string; action: () => void; disabled?: boolean; checked?: boolean;
 }) {
   return <Pressable accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-    accessibilityState={{ disabled, checked }} accessibilityLabel={label}
+    accessibilityState={{ disabled, checked }} aria-checked={checked} aria-disabled={disabled} accessibilityLabel={label}
     disabled={disabled} onPress={action} style={[styles.button, disabled && styles.disabled]}>
     <Text style={styles.buttonText}>{checked === undefined ? label : checked ? '☑ ' + label : '☐ ' + label}</Text>
   </Pressable>;
