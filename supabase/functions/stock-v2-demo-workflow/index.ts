@@ -109,6 +109,8 @@ Deno.serve(async(req)=>{
    const rows=await db`select l.source_type::text,l.source_id::text,l.tracecode_name,l.activity_name,
      round(l.total_cost::numeric,2)::text as amount
     from public.labour_v2_report_rows l where l.labour_date=${date}::date and round(l.total_cost::numeric,2)>0
+     and not exists(select 1 from public.labour_payment_lines reserved
+       where reserved.source_type=l.source_type and reserved.source_id=l.source_id)
      and not exists(select 1 from cash_book.labour_payment_source p where p.active
        and p.source_type=l.source_type::text and p.source_id=l.source_id::text)
     order by l.tracecode_name,l.activity_name,l.source_type,l.source_id`;
