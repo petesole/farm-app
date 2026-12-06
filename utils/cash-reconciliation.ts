@@ -3,7 +3,7 @@ import {supabase} from '@/supabase';
 import {stockUUID} from '@/utils/stock-workflow';
 
 export type CashPayment = {id:string; reference:string; entry_date:string; narrative:string; counterparty:string; currency:string; account_id:string; amount:number; remaining:number; quick:boolean};
-export type CashTarget = {kind:'labour'|'invoice'|'stock_note'|'job_note'; source:string; reference:string; party:string; date:string; currency:string|null;
+export type CashTarget = {requisitions?:string[];kind:'labour'|'invoice'|'stock_note'|'job_note'; source:string; reference:string; party:string; date:string; currency:string|null;
   total:number; remaining:number; history:{date:string;reference:string;amount:number}[]};
 export type CashAllocation = {id:string;entry_id:string;description:string;expense_payee:string|null;reference:string|null;amount:number;reversed:boolean};
 export type TripCash = {trip:string;entry:string;po:string;trip_number:number;supplier:string;reference:string;currency:string;amount:number;remaining:number};

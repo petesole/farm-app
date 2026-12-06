@@ -3,9 +3,18 @@ import {supabase} from '@/supabase';
 import {stockUUID} from '@/utils/stock-workflow';
 
 export type Option = {id:string;label:string};
-export type BuyingLine = {id:string;number:number;origin:'job'|'direct';status:string;version:number;owner:string;supplier:string;
+export type BoFunding={finance_aid:boolean;requisition_no:string|null};
+export const ordinaryFunding:BoFunding={finance_aid:false,requisition_no:null};
+export function orderCompany(code?:string|null){
+  const id=code?.replace(/^TEST_/,'');
+  return id==='JS'?'HS':id??'';
+}
+export function orderCompanyOptions(owners:Option[]){
+  return owners.map(o=>({...o,label:['JS','AO'].includes(o.id)?orderCompany(o.id):o.label}));
+}
+export type BuyingLine = BoFunding & {issued:boolean;awaiting_receipt:number;id:string;number:number;origin:'job'|'direct';status:string;version:number;owner:string;supplier:string|null;
   position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;cancelled:number;date:string;reason:string|null};
-export type PurchaseLine = {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
+export type PurchaseLine = BoFunding & {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
   quantity:number;price:number;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
   released:number;bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
 export type Repair = {id:number;key:string;job_number:number;item:string;destination:string;ref:string;supplier:string|null;
@@ -21,7 +30,7 @@ export function stockHint(rows:StockHint[],code:string|undefined,owner:string|nu
  return matches.flatMap(r=>[...(r.free>0?[r.owner+' · '+r.free+' available in stock']:[]),...r.held.map(h=>r.owner+' · '+h.quantity+' reserved for '+h.destination+' (JC-'+h.job+')')]).join(' / ');
 }
 export type StockMove={id:string;from_job:number;source:string;to_job:number;target:string;item:string;quantity:number;status:string;reason:string|null};
-export type Desk = {access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
+export type Desk = {stock_note_requisitions?:Record<string,string[]>;access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
   trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[];moves:StockMove[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){

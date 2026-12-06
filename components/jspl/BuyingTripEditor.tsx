@@ -25,7 +25,9 @@ export function TripDetails({trip,desk,save,busy}:{trip:TownTrip;desk:Desk;save:
  trip.lines.forEach(l=>orders.set(l.po,l.reference));trip.repairs.forEach(r=>{if(r.movement==='collect'&&r.po)orders.set(r.po,r.reference??String(r.po))});
  const totals=(basis:string)=>trip.lines.filter(l=>l.basis===basis).reduce((sum,l)=>sum+l.quantity*l.price,0);
  const short=trip.lines.filter(l=>units[l.line]?.trim()&&Number(units[l.line])<l.quantity);
+ const financed=new Set(desk.pos.filter(p=>p.finance_aid).map(p=>p.po));
  const cashFor=(po:number)=>{
+   if(financed.has(po))return '0';
    if(cashParts[po]!==undefined)return cashParts[po];
    const planned=trip.lines.filter(l=>l.po===po);
    return planned.length&&planned.every(l=>l.basis==='Cash')?(amounts[po]??''):'0';
@@ -53,7 +55,7 @@ export function TripDetails({trip,desk,save,busy}:{trip:TownTrip;desk:Desk;save:
      ...funds.accounts.map(a=>({id:'account/'+a.id,label:'New cash out · '+a.label}))]:[];
    return <View style={S.card} key={po}><Text style={S.title}>{label} · {supplier}</Text><View style={S.row}>
      <Field numeric label="Total paid this trip" value={amounts[po]??''} onChange={v=>setAmounts(old=>({...old,[po]:v}))}/>
-     <Field numeric label="Of which cash" value={cashFor(po)} onChange={v=>setCashParts(old=>({...old,[po]:v}))}/>
+     {financed.has(po)?<Text>Finance Aid growing account</Text>:<Field numeric label="Of which cash" value={cashFor(po)} onChange={v=>setCashParts(old=>({...old,[po]:v}))}/>}
      <Field label="Payment reference" value={refs[po]??''} onChange={v=>setRefs(old=>({...old,[po]:v}))}/>
      {Number(cashFor(po))>0&&<Select label="Cash paid from" value={funding[po]||null} options={sources} onChange={v=>setFunding(old=>({...old,[po]:String(v??'')}))}/>}
    </View></View>;})}

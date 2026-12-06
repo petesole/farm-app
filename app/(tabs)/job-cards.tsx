@@ -1,3 +1,4 @@
+import {orderCompany} from '@/utils/buying-desk';
 import {useCallback, useEffect, useState} from 'react';
 import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {Modal,ScrollView, Text, View,useWindowDimensions} from 'react-native';
@@ -326,7 +327,7 @@ export default function JobCards() {
         options={assets.filter(row=>String(row.vehicle_type_id??'unclassified')===vehicleType).map(row=>({id:row.vehicle_id,label:row.vehicle_name}))}
         onChange={value=>{setVehicle(value===null?null:Number(value));}}/></>:<StockSelect label="Open trace" disabled={!!editingCard} value={trace} options={traces.map(entry=>({id:entry.id,label:entry.name}))}
         onChange={value=>setTrace(value===null?null:Number(value))}/>}
-      {asset?<Text style={styles.muted}>Owner · {asset.owner_name}{asset.farm_name?' · '+asset.farm_name:''}</Text>:null}
+      {asset?<Text style={styles.muted}>Order for · {orderCompany(asset.owner_code)||asset.owner_name}{asset.farm_name?' · '+asset.farm_name:''}</Text>:null}
       </View><View style={{flex:1,minWidth:0}}><JobDestinationRequirements destination={usingAsset?asset?.vehicle_name??'':traces.find(t=>t.id===trace)?.name??''} lines={destinationLines} canEdit={!!data?.can_buy} onEdit={setOpenRequirement}/></View></View>
       {openRequirement?<Modal visible onRequestClose={()=>setOpenRequirement('')}><JobRequirements initialLine={openRequirement} onDone={()=>{setOpenRequirement('');destinationLines.refresh();void load()}}/></Modal>:null}
       <StockDateField label="Transaction date" value={date} onChange={setDate}/>

@@ -50,11 +50,11 @@ async function check(browser, role) {
     });
     const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
     const access = {is_admin:role==='admin',is_stock:role!=='buyer',is_buyer:role!=='stock',can_main:role==='admin'};
-    const samples=['A','B'].map((suffix,i)=>({supplier:'Supplier '+suffix,item:'Bearing '+suffix,destination:'Pump '+suffix,id:'doc-'+suffix,number:i+1,position:1,origin:'direct',status:'pending',available:2,authorised:2,job_number:i+1,owner:'JS'}));
+    const samples=['A','B'].map((suffix,i)=>({supplier:'Supplier '+suffix,item:'Bearing '+suffix,destination:'Pump '+suffix,id:'doc-'+suffix,number:i+1,position:1,origin:'direct',status:'pending',available:2,authorised:2,job_number:i+1,owner:i?'AO':'JS',finance_aid:!i,requisition_no:i?null:'00A-1842',awaiting_receipt:0}));
     const desk = {access,bos:samples,pos:samples.map((s,i)=>({...s,id:i+1,reference:'PO-'+(i+1),po:i+1,status:'approved',quantity:2,received:0,released:0})),trips:[],
       repairs:samples.map((s,i)=>({...s,id:i+1,ref:'REP-'+(i+1),stage:'At supplier'})),
       job_notes:samples.map((s,i)=>({...s,receipt:s.id,line:i+1,note:i?'DN-job-B':'DN-job-A',available:2})),
-      drivers:[],items:[],owners:[],suppliers:[],contracts:[],availability:[],moves:[]};
+      drivers:[],items:[],owners:[{id:'JS',label:'JS'},{id:'AO',label:'Agri Orange'}],suppliers:[],contracts:[],availability:[],moves:[]};
     const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
       description:s.item,card_type:'Irrigation',category_name:'Bearings'}));
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
@@ -85,7 +85,56 @@ async function check(browser, role) {
     if(role==='admin')await checkListFilters(page);
     await page.getByRole('tab',{name:'Direct Orders',exact:true}).click();
     await page.getByRole('button',{name:'New Direct Order',exact:true}).click();
-    await page.getByText('Stock owner',{exact:true}).first().waitFor();
+    const field=name=>page.getByRole('textbox',{name,exact:true});
+    async function pick(name,option){
+      await field(name).fill(option);
+      await page.getByRole('button',{name:option,exact:true}).click();
+    }
+    await pick('Order for','HS');
+    await pick('Order funding','Finance Aid growing account');
+    await field('Finance Aid requisition no.').fill('00A-1842');
+    await pick('Order for','AO');
+    assert.equal(await field('Finance Aid requisition no.').count(),0);
+    assert.equal(await field('Order funding').count(),0);
+    await pick('Order for','HS');
+    assert.equal(await field('Order funding').inputValue(),'Ordinary purchase');
+    if(role==='admin'){
+      await page.getByRole('button',{name:'← Direct Orders',exact:true}).click();
+      await page.getByRole('tab',{name:'POs',exact:true}).click();
+      await pick('Filter Company','HS');
+      await page.getByText('00A-1842',{exact:true}).first().waitFor();
+      assert.equal(await page.getByText('Supplier B',{exact:true}).count(),0);
+      const downloaded=page.waitForEvent('download');
+      await page.getByRole('button',{name:'Export to Excel (.xlsx)',exact:true}).click();
+      const file=await (await downloaded).path();
+      const workbook=require('node:fs').readFileSync(file).toString('utf8');
+      assert(workbook.includes('00A-1842')&&!workbook.includes('Supplier B'));
+      await page.getByRole('button',{name:'Print',exact:true}).click();
+      const form=page.frameLocator('iframe[title$=" preview"]');
+      await form.getByText('00A-1842',{exact:true}).waitFor();
+      await form.getByText('HS',{exact:true}).waitFor();
+      await page.getByText('Close Preview',{exact:true}).click();
+      assert.equal(await field('Filter Company').inputValue(),'HS');
+      async function supplierCopy(number){
+        await page.getByRole('button',{name:'PO PO-'+number,exact:true}).click();
+        await page.evaluate(()=>{
+          window.lastSupplierCopy='';
+          const observer=new MutationObserver(records=>{
+            const frame=records.flatMap(record=>[...record.addedNodes]).find(node=>node.nodeName==='IFRAME'&&node.title==='Stock sheet print document');
+            if(frame){window.lastSupplierCopy=frame.srcdoc;observer.disconnect();}
+          });
+          observer.observe(document.body,{childList:true});
+        });
+        await page.getByRole('button',{name:'Print supplier PO',exact:true}).click();
+        await page.waitForFunction(()=>!!window.lastSupplierCopy);
+        return page.evaluate(()=>new DOMParser().parseFromString(window.lastSupplierCopy,'text/html').body.textContent);
+      }
+      const hs=await supplierCopy(1);assert(hs.includes('Order for HS')&&hs.includes('00A-1842'));
+      await page.getByRole('button',{name:'← POs',exact:true}).click();
+      await page.getByRole('button',{name:'Clear Report Filters',exact:true}).click();
+      const ao=await supplierCopy(2);
+      assert(ao.includes('Agri Orange')&&ao.includes('Order for AO')&&!ao.includes('00A-1842'),ao);
+    }
     assert.deepEqual(faults,[]);
     console.log('PASS',role,'sign-in, full-width and half-width desktop buttons, Direct Order entry');
   } finally { await context.close(); }

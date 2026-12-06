@@ -5,9 +5,10 @@ import {StockV2Header} from '@/components/jspl/StockV2Header';
 import {StockButton as Button,StockField as Field,StockSelect as Select,stockStyles as S} from '@/components/jspl/StockWorkflowControls';
 import {StockReport} from '@/components/jspl/StockReport';
 import {DirectEditor,IssueEditor,MatchJobNotes,Action} from '@/components/jspl/BuyingOrderEditor';
+import {BoFundingEditor} from '@/components/jspl/BuyingFunding';
 import {NewTownTrip,PickTrip,TripDetails} from '@/components/jspl/BuyingTripEditor';
 import JobRequirements from '../job-requirements';
-import {buyingChange,getBuyingDesk,BuyingLine,Desk,StockMove,PurchaseLine,Repair,TownTrip} from '@/utils/buying-desk';
+import {buyingChange,getBuyingDesk,BuyingLine,Desk,orderCompany,StockMove,PurchaseLine,Repair,TownTrip} from '@/utils/buying-desk';
 import {displayJsplDate} from '@/utils/jspl-input';
 import {stockLocation} from '@/utils/stock-navigation';
 import {stockRequest} from '@/utils/stock-workflow';
@@ -17,7 +18,7 @@ import {jsplColors as C} from '@/constants/jspl-design';
 
 const lists=['Job Cards','Direct Orders','BOs','Authorisations','POs','Town Trips','Out for Repair','Receiving','Outstanding GRVs','Allocations'] as const;
 type List=typeof lists[number];
-type Panel={kind:'direct'|'approve'|'issue'|'print'|'trip'|'newTrip'|'matchNote'|'move'|'reviewMove'|'cancelBO'|'cancelPO'|'planCollection'|'repair'|'planRepair';id?:string};
+type Panel={kind:'direct'|'funding'|'approve'|'issue'|'print'|'trip'|'newTrip'|'matchNote'|'move'|'reviewMove'|'cancelBO'|'cancelPO'|'planCollection'|'repair'|'planRepair';id?:string};
 type Note={document_id:number;delivery_note:string;supplier_name:string;item_name:string;quantity:number;owner_code:string;document_date:string};
 type Card={id:string;job_number:number;vehicle_name:string;closed_at:string|null;parts:{part_id:number;item_code:string;direct_expense:boolean;item_name:string;owner_code:string;reserved:number;issued:number;quantity:number;available?:number;cancelled_quantity?:number}[]};
 const col=<T,>(key:string,title:string,value:(r:T)=>unknown,width=145):ReportColumn<T>=>({key,title,value,width});
@@ -64,10 +65,10 @@ export default function Buying(){
  const jobNote=desk?.job_notes.find(r=>r.receipt+'/'+r.line===panel?.id);
  const repair=desk?.repairs.find(r=>String(r.id)===panel?.id),trip=desk?.trips.find(t=>t.id===panel?.id);
  const boCols:ReportColumn<BuyingLine>[]=[
-  link('number','BO',r=>'BO-'+r.number,r=>open('approve',r.id),100),col('supplier','Supplier',r=>r.supplier,190),col('job','Job Card',r=>ref(r.job_number),120),
+  link('number','BO',r=>'BO-'+r.number,r=>open('approve',r.id),100),col('owner','Company',r=>orderCompany(r.owner),105),col('requisition','Finance Aid requisition',r=>r.finance_aid?r.requisition_no??'Awaiting book number':'',185),col('supplier','Supplier',r=>r.supplier,190),col('job','Job Card',r=>ref(r.job_number),120),
   col('destination','Asset / trace',r=>r.destination,170),col('item','Item',r=>r.item,220),col('qty','Requested',r=>r.authorised,115),col('price','Unit price',r=>r.price,130),
-  col('balance','Still to order',r=>r.available,135),col('owner','Stock owner',r=>r.owner,125),col('state','Status',state,175)];
- const poCols:ReportColumn<PurchaseLine>[]=[link('reference','PO',r=>r.reference,r=>open('print',r.po),125),col('supplier','Supplier',r=>r.supplier,180),col('bo','BO',r=>r.bo_number?'BO-'+r.bo_number:'',105),
+  col('balance','Still to order',r=>r.available,135),col('awaiting','On PO, awaiting receipt',r=>r.awaiting_receipt??0,155),col('funding','Funding',r=>r.finance_aid?'Finance Aid':'Ordinary purchase',155),col('state','Status',state,175)];
+ const poCols:ReportColumn<PurchaseLine>[]=[link('reference','PO',r=>r.reference,r=>open('print',r.po),125),col('owner','Company',r=>orderCompany(r.owner),105),col('requisition','Finance Aid requisition',r=>r.requisition_no??'',185),col('supplier','Supplier',r=>r.supplier,180),col('bo','BO',r=>r.bo_number?'BO-'+r.bo_number:'',105),
  col('job','Job Card',r=>ref(r.job_number),105),col('item','Item',r=>r.item,210),col('qty','Ordered',r=>r.quantity,100),col('price','Unit price',r=>r.price,140),col('received','Received',r=>r.received,100),col('collection','Collection',r=>r.received>=r.quantity-r.released?(r.released?'Balance returned to BO':'Received'):r.collected>=r.quantity?'Awaiting receipt':r.paid>0&&r.to_collect>0?'Paid · awaiting collection':r.trip_number?'On town list':'Awaiting collection',195),col('paid','Paid on PO',r=>r.paid,130),col('released','Back on BO',r=>r.released,115),col('terms','Payment terms',r=>r.terms,180),col('trip','Town trip',r=>r.trip_number?'TL-'+r.trip_number:'',110),col('destination','Asset / trace',r=>r.destination??'Stores')];
  const selected=(list:List)=>{setPanel(null);setError('');setNotice('');router.setParams({view:list,bo:''});};
  function content(){
@@ -91,24 +92,28 @@ export default function Buying(){
     return <><Text style={S.title}>{m.item} · {m.quantity}</Text><Text>From {m.source} (JC-{m.from_job}) to {m.target} (JC-{m.to_job})</Text>{admin&&m.status==='pending'&&<><Button title="Authorise reallocation" disabled={busy} onPress={()=>void save('approve_move',{id:m.id},'Stock reservation transferred.')}/><Field label="Reason to return" value={reason} onChange={setReason}/><Button title="Return request" disabled={busy||reason.trim().length<3} onPress={()=>void save('return_move',{id:m.id,reason},'Reallocation returned.')}/></>}</>;
    }
    if(panel.kind==='direct')return <DirectEditor key={panel.id??'new'} desk={desk} rows={boRows} save={save} busy={busy}/>;
+   if(panel.kind==='funding'&&bo)return <BoFundingEditor key={bo.id} bo={bo} admin={admin} busy={busy} save={save}/>;
    if(panel.kind==='issue'&&bo)return <IssueEditor desk={desk} first={bo} save={save} busy={busy}/>;
    if(panel.kind==='matchNote'&&jobNote)return <MatchJobNotes desk={desk} first={jobNote} save={save} busy={busy}/>;
    if(panel.kind==='newTrip')return <NewTownTrip desk={desk} save={save} busy={busy}/>;
    if(panel.kind==='trip'&&trip)return <TripDetails key={trip.id} trip={trip} desk={desk} save={save} busy={busy}/>;
    if(panel.kind==='planRepair'||panel.kind==='planCollection')return <PickTrip desk={desk} save={save} busy={busy} {...(panel.kind==='planRepair'?{repair:Number(panel.id)}:{line:Number(panel.id)})}/>;
-   if(panel.kind==='approve'&&bo)return <><Text style={S.title}>BO-{bo.number} · {bo.supplier} · {state(bo)}</Text>
+   if(panel.kind==='approve'&&bo)return <><Text style={S.title}>BO-{bo.number} · {orderCompany(bo.owner)} · {bo.supplier} · {state(bo)}</Text>
+    {bo.finance_aid&&<Text>Finance Aid growing account · {bo.requisition_no?'Requisition '+bo.requisition_no:'Awaiting book number'}</Text>}
+    {bo.owner==='JS'&&!bo.issued&&(admin||desk.access.is_buyer||bo.origin==='direct'&&desk.access.is_stock)&&(bo.status!=='approved'||admin||bo.finance_aid)&&<Button title="Edit BO funding" onPress={()=>open('funding',bo.id)}/>}
     {bo.reason&&<Text style={S.error}>{bo.reason}</Text>}
     <StockReport title={'BO-'+bo.number} rows={boRows} columns={boCols.slice(2)}/>
     {bo.status==='pending'&&admin&&<><Button title="Authorise BO" disabled={busy} onPress={()=>void save('approve_bo',{id:bo.id,version:bo.version},'BO authorised.')}/><View style={S.row}><Field label="Reason for returning" value={reason} onChange={setReason}/><Button title="Return to Buyer" disabled={busy||reason.trim().length<3} onPress={()=>void save('return_bo',{id:bo.id,version:bo.version,reason:reason.trim()},'BO returned.')}/></View></>}
     {bo.origin==='direct'&&['draft','rejected'].includes(bo.status)&&<Button title="Edit Direct Order" onPress={()=>open('direct',bo.id)}/>}
-    {bo.status==='approved'&&admin&&boRows.some(r=>r.available>0)&&<Button title="Create PO / Town Trip" onPress={()=>open('issue',bo.id)}/>}
+    {bo.status==='approved'&&admin&&boRows.some(r=>r.available>0)&&<Button title="Create PO / Town Trip" disabled={!!bo.finance_aid&&!bo.requisition_no} onPress={()=>open('issue',bo.id)}/>}
     {admin&&bo.status==='approved'&&boRows.filter(r=>r.available>0).map(r=><Button key={r.position} title={'Cancel unused balance · '+r.item} onPress={()=>open('cancelBO',r.id+'/'+r.position)}/>)}</>;
    if(panel.kind==='print'&&po){
-    const rows=poRows.map(r=>({item:r.item,quantity:r.quantity,price:Number(r.price).toFixed(2),value:(r.quantity*r.price).toFixed(2)}));
-    const cols=[{key:'item',title:'Item'},{key:'quantity',title:'Quantity'},{key:'price',title:'Unit price'},{key:'value',title:'Amount'}];
-    const details=[po.supplier,po.owner,displayJsplDate(po.date),po.terms,'Total '+poRows.reduce((a,r)=>a+r.price*r.quantity,0).toFixed(2)].filter(Boolean).join(' · ');
-    return <><Text style={S.title}>{po.reference} · {po.supplier}</Text><Text>{details}</Text><Button title="Print supplier PO" onPress={()=>printStockSheet(reportHTML('Purchase Order '+po.reference,cols,rows,details),setError)}/>
-    <StockReport title={po.reference} rows={poRows} columns={poCols.slice(3)}/>
+    const rows=poRows.map(r=>({bo:r.bo_number?'BO-'+r.bo_number:'',requisition:r.requisition_no??'',item:r.item,quantity:r.quantity,price:Number(r.price).toFixed(2),value:(r.quantity*r.price).toFixed(2)}));
+    const cols=[{key:'bo',title:'Buying Order'},...(poRows.some(r=>r.finance_aid)?[{key:'requisition',title:'Finance Aid requisition'}]:[]),{key:'item',title:'Item'},{key:'quantity',title:'Quantity'},{key:'price',title:'Unit price'},{key:'value',title:'Amount'}];
+    const issuer=po.owner==='JS'?undefined:desk.owners.find(o=>o.id===po.owner)?.label??orderCompany(po.owner);
+    const details=[po.supplier,'Order for '+orderCompany(po.owner),displayJsplDate(po.date),po.terms,'Total '+poRows.reduce((a,r)=>a+r.price*r.quantity,0).toFixed(2)].filter(Boolean).join(' · ');
+    return <><Text style={S.title}>{po.reference} · {po.supplier}</Text><Text>{details}</Text><Button title="Print supplier PO" onPress={()=>printStockSheet(reportHTML('Purchase Order '+po.reference,cols,rows,details,issuer),setError)}/>
+    <StockReport title={po.reference} rows={poRows} columns={poCols.filter(c=>c.key!=='reference'&&c.key!=='supplier')}/>
     {admin&&poRows.filter(r=>r.bo_id&&r.kind!=='repair'&&!r.trip_id&&r.to_collect>0&&r.status==='approved').map(r=><Button key={r.id} title={'Arrange collection · '+r.item+' × '+r.to_collect} onPress={()=>open('planCollection',r.id)}/>)}
     {admin&&poRows.filter(r=>r.bo_id&&r.status==='approved'&&!r.paid&&!r.trip_id&&r.to_collect>0).map(r=><Button key={r.id} title={'Cancel uncollected balance · '+r.item} onPress={()=>open('cancelPO',r.id)}/>)}</>;
    }
@@ -118,7 +123,7 @@ export default function Buying(){
      {(admin||desk.access.is_buyer)&&repair.sent&&!repair.ready&&!repair.declined&&<Button title="Mark ready for collection" disabled={busy} onPress={()=>void save('ready_repair',{repair:repair.id},'Repair ready for collection.')}/>}</View>}</>;
    return <Text>This record has changed. Reopen it from the list.</Text>;
   }
-  if(view==='Job Cards')return <JobRequirements embedded home availability={desk.availability}/>;
+  if(view==='Job Cards')return <JobRequirements embedded home availability={desk.availability} companiesByOrder={Object.fromEntries([...desk.bos.map(b=>['BO-'+b.number,b.owner]),...desk.pos.map(p=>[p.reference,p.owner])])}/>;
   if(view==='Direct Orders')return <><View style={S.row}><Button title="New Direct Order" onPress={()=>open('direct')}/></View><StockReport key={view} primaryFilter="item" title="Direct Orders" rows={desk.bos.filter(b=>b.origin==='direct')} columns={boCols}/></>;
   if(view==='BOs'||view==='Authorisations')return <>{view==='Authorisations'&&<View style={S.row}><Button title="Verify receipts" onPress={()=>goto('/stock-v2-approvals',{view:'receipt'})}/><Button title="Earlier PO requests" onPress={()=>goto('/stock-v2-approvals',{view:'po'})}/></View>}
    <StockReport key={view} primaryFilter="supplier" onPrimaryFilterChange={view==='Authorisations'?setAuthorisationSupplier:undefined} title={view} rows={desk.bos.filter(b=>view==='Authorisations'?b.status==='pending':b.status!=='draft')} columns={boCols}/>
@@ -131,15 +136,15 @@ export default function Buying(){
   if(view==='Outstanding GRVs'){
    const rows=[
     ...notes.map(n=>({note:n.delivery_note,supplier:n.supplier_name,item:n.item_name,quantity:n.quantity,
-     owner:n.owner_code,date:n.document_date,destination:'',job:'',matchId:''})),
+     req:(desk.stock_note_requisitions?.[String(n.document_id)]??[]).join(', '),owner:n.owner_code,date:n.document_date,destination:'',job:'',matchId:''})),
     ...desk.job_notes.map(n=>({note:n.note,supplier:n.supplier,item:n.item,quantity:n.available,
-     owner:n.owner,date:n.received,destination:n.destination,job:ref(n.job_number),matchId:n.receipt+'/'+n.line})),
+     req:desk.pos.find(p=>p.id===n.line)?.requisition_no??'',owner:n.owner,date:n.received,destination:n.destination,job:ref(n.job_number),matchId:n.receipt+'/'+n.line})),
    ];
    type NoteRow=typeof rows[number];
    const columns:ReportColumn<NoteRow>[]=[
     admin?link('note','Delivery note',r=>r.note,r=>r.matchId?open('matchNote',r.matchId):goto('/stock-v2-grv-outstanding')):col('note','Delivery note',r=>r.note),
-    col('supplier','Supplier',r=>r.supplier,200),col('item','Item',r=>r.item,220),col('qty','Qty to invoice',r=>r.quantity),
-    col('owner','Stock owner',r=>r.owner),col('date','Received',r=>r.date),col('asset','Asset / trace',r=>r.destination),col('job','Job Card',r=>r.job),
+    col('owner','Company',r=>orderCompany(r.owner),105),col('requisition','Finance Aid requisition',r=>r.req,185),col('supplier','Supplier',r=>r.supplier,200),col('item','Item',r=>r.item,220),col('qty','Qty to invoice',r=>r.quantity),
+    col('date','Received',r=>r.date),col('asset','Asset / trace',r=>r.destination),col('job','Job Card',r=>r.job),
    ];
    return <><View style={S.row}><Button title="Match supplier invoice" onPress={()=>goto('/stock-v2-grv-outstanding')}/></View>
     <StockReport key={view} primaryFilter="supplier" title={view} rows={rows} columns={columns}/></>;
@@ -147,7 +152,7 @@ export default function Buying(){
   const allocations=parts.filter(p=>p.reserved>0||p.quantity-p.issued-(p.cancelled_quantity??0)>0);
   return <StockReport<typeof allocations[number]> key={view} primaryFilter="item" title="Outstanding allocations" rows={allocations} columns={[link<typeof allocations[number]>('job','Job Card',r=>ref(r.number),r=>goto('/job-cards',{card:r.card,view:'outstanding'})),col('item','Item',r=>r.item_name,210),col('dest','Issue to asset / trace',r=>r.asset,190),col('owner','Stock owner',r=>r.owner_code),col('request','Required',r=>r.quantity),col('reserved','Reserved',r=>r.reserved),col('stock','Available',r=>r.available),col('issued','Issued',r=>r.issued),link('reassign','Reallocation',r=>parts.some(s=>s.card!==r.card&&s.owner_code===r.owner_code&&s.item_code===r.item_code&&s.reserved>0)&&r.quantity-r.issued-r.reserved-(r.cancelled_quantity??0)>0?'Request stock':'',r=>open('move',r.part_id))]}/>;
  }
- const panelTitles={direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',cancelBO:'Cancel unused BO balance',cancelPO:'Cancel uncollected PO balance',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
+ const panelTitles={funding:'BO funding',direct:panel?.id?'Edit Direct Order':'New Direct Order',approve:'Buying Order',issue:'Issue purchase order',print:'Purchase Order',trip:'Town trip',matchNote:'Match Job Card delivery notes',move:'Request stock reallocation',reviewMove:'Review stock reallocation',cancelBO:'Cancel unused BO balance',cancelPO:'Cancel uncollected PO balance',newTrip:'New town trip',repair:'Repair',planRepair:'Repair handover',planCollection:'Arrange collection'};
  return <ScrollView contentContainerStyle={S.page}><StockV2Header title={panel?panelTitles[panel.kind]:'Buying'} {...(panel?{backLabel:'← '+view,onStock:()=>{if(!busy){setPanel(null);if(params.bo)router.setParams({bo:''})}}}:{dashboard:true,allowMain:desk?.access.can_main})}/>
  {!panel&&desk&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:width>=701?'nowrap':'wrap',alignItems:'stretch',gap:5}}>{tabs.map(t=><Pressable accessibilityRole="tab" accessibilityLabel={t} accessibilityState={{selected:t===view}} key={t} disabled={busy} onPress={()=>selected(t)} style={{flexGrow:1,flexBasis:width>=701?0:125,minWidth:0,paddingHorizontal:3,paddingVertical:12,minHeight:48,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:C.primaryDark,borderRadius:7,backgroundColor:t===view?C.primaryDark:C.surface}}><Text style={{textAlign:'center',fontSize:narrowDesk?11:14,fontWeight:'700',color:t===view?'white':C.primaryDark}}>{narrowDesk&&t==='Authorisations'?'Authori\u00adsations':t}{counts[t]!=null?' ('+counts[t]+')':''}</Text></Pressable>)}</View>}
  {!!error&&<View style={S.row}><Text style={S.error}>{error}</Text><Button title="Refresh" onPress={()=>{setError('');void load().catch(e=>setError(e.message));}}/></View>}{!!notice&&<Text style={S.success}>{notice}</Text>}{content()}</ScrollView>;

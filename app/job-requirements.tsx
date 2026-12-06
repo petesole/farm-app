@@ -8,7 +8,8 @@ import {StockButton as Button,StockField as Field,StockDateField,StockSelect as 
 import {stockMutation,stockRequest} from '@/utils/stock-workflow';
 import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import type {ReportColumn} from '@/utils/stock-report';
-import {buyingChange,StockHint,stockHint} from '@/utils/buying-desk';
+import {FundingFields} from '@/components/jspl/BuyingFunding';
+import {buyingChange,StockHint,stockHint,BoFunding,ordinaryFunding,orderCompany,orderCompanyOptions} from '@/utils/buying-desk';
 import {stockParent,stockLocation} from '@/utils/stock-navigation';
 
 type Row={key:string;item_code?:string;job_id:string;job_number:number;card_type:string;destination:string;kind:'part'|'sample'|'repair';description:string;ref:string|null;category_name:string;part_number:string|null;
@@ -28,7 +29,7 @@ function status(r:Row){
  return r.supplier_id?'Ready to order':'Choose supplier';
 }
 function canOrder(r:Row){return Number(r.remaining)>0&&!r.declined_on&&!!r.supplier_id&&(r.kind==='part'||!!r.sent_on)&&(r.kind!=='repair'||(!!r.quote_ref&&r.unit_price!=null));}
-export default function JobRequirements({home=false,embedded=false,availability=[],initialLine:requestedLine,onDone,outstandingCount}:{home?:boolean;embedded?:boolean;availability?:StockHint[];outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
+export default function JobRequirements({home=false,embedded=false,availability=[],companiesByOrder,initialLine:requestedLine,onDone,outstandingCount}:{home?:boolean;embedded?:boolean;availability?:StockHint[];companiesByOrder?:Record<string,string>;outstandingCount?:number;initialLine?:string;onDone?:()=>void}={}){
  const params=useLocalSearchParams<{job?:string;line?:string;from?:string;returnTo?:string}>();
  const initialLine=requestedLine??params.line;
  const [data,setData]=useState<Data>();const [scope,setScope]=useState('outstanding');
@@ -37,6 +38,7 @@ export default function JobRequirements({home=false,embedded=false,availability=
  const homeParams=params.from?{from:params.from}:{};
  const openCard=(id:string)=>router.push({pathname:'/job-cards',params:{...homeParams,from:'job-requirements',view:'outstanding',card:id}});
  const [selected,setSelected]=useState<Record<string,{qty:string;owner:string}>>({});
+ const [funding,setFunding]=useState<Record<string,BoFunding>>({});
  const [edit,setEdit]=useState<Row|null>(null),[review,setReview]=useState(false);
  const [supplier,setSupplier]=useState(''),[price,setPrice]=useState(''),[date,setDate]=useState(today);
  const [reference,setReference]=useState(''),[work,setWork]=useState(''),[number,setNumber]=useState('');
@@ -78,6 +80,7 @@ export default function JobRequirements({home=false,embedded=false,availability=
   ...(scope==='outstanding'?[{key:'pick',title:'Order',width:78,filterable:false,onPress:()=>{},value:()=>''}]:[]),
   {key:'stage',title:'Status',width:180,value:r=>r.stage},{key:'quantity',title:'Qty',width:120,kind:'number',value:r=>Number(r.qty)},
   {key:'card',title:'Job Card',width:170,exportValue:true,value:r=>'JC-'+r.job_number,onPress:r=>openCard(r.job_id)},
+  {key:'company',title:'Company',width:105,value:r=>orderCompany((r.po&&companiesByOrder?.[r.po])||r.requirement?.owner_code)},
   {key:'po',title:'BO / PO',width:140,filterWith:'card',exportValue:true,value:r=>r.po??'',onPress:r=>{if(r.po?.startsWith('BO-'))router.push({pathname:'/buying',params:{view:'BOs',bo:r.po.slice(3)}});else if(r.po)setPO(r.po)}},{key:'type',title:'Job type',width:110,value:r=>r.card_type},
   {key:'destination',title:'Asset / trace',width:170,value:r=>r.destination},{key:'item',title:'Item',width:210,value:r=>r.description},
   {key:'category',title:'Category',width:135,value:r=>r.category_name},{key:'supplier',title:'Supplier',width:160,value:r=>r.supplier??''},
@@ -86,15 +89,15 @@ export default function JobRequirements({home=false,embedded=false,availability=
   {key:'ref',title:'Sample / repair',width:150,value:r=>r.ref??''},
   ...(scope==='received'?[{key:'date',title:'Receipt date',width:130,value:(r:ReportRow)=>r.receipt_date?displayJsplDate(r.receipt_date):''},{key:'invoice',title:'Invoice',width:130,value:(r:ReportRow)=>r.invoice??''}]:
   [{key:'manage',title:'Details',width:100,value:(r:ReportRow)=>r.source?'Open':'',onPress:(r:ReportRow)=>{if(r.source&&r.requirement)open(r.requirement)}}])
- ],[scope,open,params.from]);
+ ],[scope,open,params.from,companiesByOrder]);
  const toggle=(r:Row)=>setSelected(old=>{const next={...old};if(next[r.key])delete next[r.key];else next[r.key]={qty:String(orderableQuantity(r)),owner:r.owner_code??(data?.owners.length===1?data.owners[0].id:'')};return next;});
  async function save(command:string){
   if(busy)return;setBusy(true);setError('');setNotice('');
   try{
-   const payload=command==='amend_open_quantity'?{key:edit?.key,open_quantity:Number(openQty),previous_open:Number(editableQty),previous_total:Number(edit?.quantity)}:command==='submit'?{date:parseJsplDateInput(date),lines:chosen.map(r=>({key:r.key,quantity:Number(selected[r.key].qty),owner:selected[r.key].owner,unit_price:r.unit_price,supplier_id:r.supplier_id}))}:
+   const payload=command==='amend_open_quantity'?{key:edit?.key,open_quantity:Number(openQty),previous_open:Number(editableQty),previous_total:Number(edit?.quantity)}:command==='submit'?{date:parseJsplDateInput(date),funding_groups:[...groups].map(([key,rows])=>({owner:selected[rows[0].key].owner,supplier_id:rows[0].supplier_id,funding:funding[key]??ordinaryFunding})),lines:chosen.map(r=>({key:r.key,quantity:Number(selected[r.key].qty),owner:selected[r.key].owner,unit_price:r.unit_price,supplier_id:r.supplier_id}))}:
      {key:edit?.key,supplier_id:supplier||null,unit_price:price.trim()?Number(price):null,reference,work,part_number:number,date:parseJsplDateInput(date)};
    const res=command==='submit'?{result:await buyingChange('submit_jobs',payload)}:await stockMutation('job-requirements',{action:'job_requirement',command,payload});
-   if(command==='submit'){setReview(false);setSelected({});setNotice('Sent to Admin · '+res.result.requests.map((n:number)=>'BO-'+n).join(', '));}
+   if(command==='submit'){setReview(false);setSelected({});setFunding({});setNotice('Sent to Admin · '+res.result.requests.map((n:number)=>'BO-'+n).join(', '));}
    else{setEdit(null);setNotice('Job Card requirement updated.');}
    await load();if(initialLine){if(onDone)onDone();else if(params.returnTo)router.replace(stockParent(params).href);}
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
@@ -117,8 +120,9 @@ export default function JobRequirements({home=false,embedded=false,availability=
  {edit.kind!=='part'?<Button title={edit.sent_on?'Decline quote / request return':'Cancel unsent requirement'} disabled={busy} onPress={()=>void save('decline')}/>:null}</>:null}
  {edit.declined_on&&edit.sent_on&&!edit.returned_on&&data?.access.is_stock?<><StockDateField label="Returned on" value={date} onChange={setDate}/><Button title="Record item returned" disabled={!validDate||busy} onPress={()=>void save('return_item')}/></>:null}
  </>:initialLine?<Text style={S.muted}>{error?'':'Loading requirement…'}</Text>:review?<><StockDateField label="Order date" value={date} onChange={setDate}/>
- {[...groups].map(([groupKey,rows])=><View style={S.card} key={groupKey}><Text style={S.title}>{rows[0].supplier_name} · {selected[rows[0].key].owner||'Choose company'}</Text>{rows.map(r=><View key={r.key}><Text>JC-{r.job_number} · {r.ref??r.description} · {r.description}</Text>{!!stockHint(availability,r.item_code,selected[r.key].owner)&&<Text style={S.muted}>{stockHint(availability,r.item_code,selected[r.key].owner)}</Text>}{r.quote_work?<Text>{r.quote_ref} · {r.quote_work}</Text>:null}
- <View style={S.row}><Field label="Order quantity" numeric value={selected[r.key].qty} onChange={qty=>setSelected(old=>({...old,[r.key]:{...old[r.key],qty}}))}/>{!r.owner_code?<Select label="Purchasing company" value={selected[r.key].owner||null} options={data?.owners??[]} onChange={v=>setSelected(old=>({...old,[r.key]:{...old[r.key],owner:String(v??'')}}))}/>:null}
+ {[...groups].map(([groupKey,rows])=><View style={S.card} key={groupKey}><Text style={S.title}>{rows[0].supplier_name} · {orderCompany(selected[rows[0].key].owner)||'Choose company'}</Text>
+ {selected[rows[0].key].owner==='JS'&&<FundingFields value={funding[groupKey]??ordinaryFunding} onChange={v=>setFunding(old=>({...old,[groupKey]:v}))}/>}{rows.map(r=><View key={r.key}><Text>JC-{r.job_number} · {r.ref??r.description} · {r.description}</Text>{!!stockHint(availability,r.item_code,selected[r.key].owner)&&<Text style={S.muted}>{stockHint(availability,r.item_code,selected[r.key].owner)}</Text>}{r.quote_work?<Text>{r.quote_ref} · {r.quote_work}</Text>:null}
+ <View style={S.row}><Field label="Order quantity" numeric value={selected[r.key].qty} onChange={qty=>setSelected(old=>({...old,[r.key]:{...old[r.key],qty}}))}/>{!r.owner_code?<Select label="Order for" value={selected[r.key].owner||null} options={orderCompanyOptions(data?.owners??[])} onChange={v=>setSelected(old=>({...old,[r.key]:{...old[r.key],owner:String(v??'')}}))}/>:null}
  <Text>{r.unit_price==null?'Price pending':'Unit price '+Number(r.unit_price).toFixed(2)}</Text></View></View>)}
  <Text>{rows.some(r=>r.unit_price==null)?'Priced subtotal':'Total'} · {rows.reduce((v,r)=>v+Number(r.unit_price??0)*Number(selected[r.key].qty),0).toFixed(2)}</Text></View>)}
  <Button title="Send to Admin for authorisation" disabled={busy||!validDate||!chosen.length||chosen.some(r=>!canOrder(r)||!selected[r.key].owner||!(Number(selected[r.key].qty)>0&&Number(selected[r.key].qty)<=orderableQuantity(r)))} onPress={()=>void save('submit')}/></>:data?<>

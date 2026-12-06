@@ -71,7 +71,7 @@ export function CashTargetList({kind,...props}:Props&{kind:'labour'|'supplier'})
   const selected=props.desk.targets.find(t=>targetKey(t)===opened);
   const cols:ReportColumn<CashTarget>[]=[
     {key:'reference',title:'Reference',value:t=>t.reference,onPress:t=>setOpened(targetKey(t)),exportValue:true,width:170},
-    ...(kind==='supplier'?[{key:'supplier',title:'Supplier',value:(t:CashTarget)=>t.party,width:220},{key:'type',title:'Document',value:label}]:[]),
+    ...(kind==='supplier'?[{key:'supplier',title:'Supplier',value:(t:CashTarget)=>t.party,width:220},{key:'type',title:'Document',value:label},{key:'requisitions',title:'Finance Aid requisition',value:(t:CashTarget)=>t.requisitions?.join(', ')??'',width:190}]:[]),
     {key:'date',title:kind==='labour'?'Work date':'Document date',value:t=>t.date},{key:'currency',title:'Currency',value:t=>t.currency??'Unassigned',width:110},
     {key:'total',title:'Amount',value:t=>money(t.total)},{key:'remaining',title:'Outstanding',value:t=>money(t.remaining)},
     {key:'refs',title:'Payment references',value:t=>t.history.map(h=>h.reference).join(', '),width:220}];
