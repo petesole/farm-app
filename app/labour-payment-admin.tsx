@@ -1,5 +1,5 @@
-import LabourPayments from '@/components/jspl/LabourPayments';
+import {Redirect} from 'expo-router';
 
-export default function LabourPaymentAdminRoute() {
-  return <LabourPayments mode="admin" />;
+export default function LabourPaymentAdminRoute(){
+  return <Redirect href={{pathname:'/(tabs)/cashbook',params:{view:'labour'}}}/>;
 }

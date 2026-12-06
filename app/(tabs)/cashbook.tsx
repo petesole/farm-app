@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState} from 'react';
-import {router,useFocusEffect,useLocalSearchParams} from 'expo-router';
+import {useFocusEffect,useLocalSearchParams} from 'expo-router';
 import {ScrollView,Text,View} from 'react-native';
 import {StockV2Header} from '@/components/jspl/StockV2Header';
 import {StockLineTable} from '@/components/jspl/StockLineTable';
@@ -7,6 +7,10 @@ import {CashBookHistory,type CashEntry as Entry,type QuickNote,type CashBalance}
 import {StockButton,StockDateField,StockField,StockRecovery,StockSelect,stockStyles as styles} from '@/components/jspl/StockWorkflowControls';
 import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import {stockMutation,stockRequest} from '@/utils/stock-workflow';
+
+import {CashMatch,CashTargetList,type CashSave} from '@/components/jspl/CashReconciliation';
+import {getCashDesk,saveCash,todayCash,validCash,money,type CashDesk} from '@/utils/cash-reconciliation';
+import {StockReport} from '@/components/jspl/StockReport';
 
 const expenseColumns=[{label:'Job Card expense',width:215,grow:2},{label:'Allocated amount',width:145,grow:1},{label:'',width:92}];
 type Account={id:string;name:string;currency:string;balance:string;active:boolean};
@@ -25,12 +29,17 @@ const blankSettlement={advance_id:'',date:'',spend:'',cash_returned:'',receipt_r
 export default function CashBook(){
   const {from,view}=useLocalSearchParams<{from?:string;view?:string}>();
   const [data,setData]=useState<{accounts:Account[];entries:Entry[];notes:QuickNote[];balances:CashBalance[];trips:Trip[];advances:Advance[];tripInvoices:TripInvoice[];counterparties:{name:string}[];expenses:{id:string;job_number:number;item_name:string;tracecode_name:string}[]}>();
-  const [tab,setTab]=useState<'home'|'entries'|'quick'|'history'|'accounts'|'trips'|'labour'|'suppliers'>('home');
-  useEffect(()=>setTab(view==='trips'||view==='history'?view:'home'),[view,from]);
-  const backToCashBook=tab!=='home'&&!(from==='outstanding-issues'&&view===tab);
+  const [tab,setTab]=useState<'entries'|'quick'|'history'|'accounts'|'trips'|'labour'|'suppliers'>('history');
+  const [desk,setDesk]=useState<CashDesk>();
+  const [panel,setPanel]=useState('');
+  const [tripFilter,setTripFilter]=useState('');
+  const [paymentId,setPaymentId]=useState('');
+  const reconcilePayment=desk?.payments.find(p=>p.id===paymentId);
+  useEffect(()=>{setTab(view==='trips'||view==='labour'||view==='suppliers'?view:'history');setPanel('');setPaymentId('');},[view,from]);
+  const backToCashBook=tab==='entries'||tab==='quick'||tab==='accounts';
   const [expenseLines,setExpenseLines]=useState<{part_id:string;amount:string}[]>([]);
   const [draft,setDraft]=useState(blankEntry);
-  const [quickNote,setQuickNote]=useState({date:'',description:''});
+  const [quickNote,setQuickNote]=useState({date:'',description:'',account:'',amount:''});
   const [account,setAccount]=useState(blankAccount);
   const [advance,setAdvance]=useState(blankAdvance);
   const [settlement,setSettlement]=useState(blankSettlement);
@@ -49,7 +58,7 @@ export default function CashBook(){
   const [notice,setNotice]=useState('');
   const load=useCallback(async()=>{
     try{
-      await Promise.all([stockRequest('?cash_book=1').then(setData),stockRequest('?cash_book_supplier_invoices=1').then(suppliers=>{
+      await Promise.all([getCashDesk().then(setDesk),stockRequest('?cash_book=1').then(setData),stockRequest('?cash_book_supplier_invoices=1').then(suppliers=>{
         setInvoices(suppliers.invoices);setCreditOptions(suppliers.creditOptions);
       })]);
     }
@@ -71,7 +80,6 @@ export default function CashBook(){
       else if(action==='cash_book_draft'){setDraft(blankEntry);setTab('history');setNotice('Entry '+result.entry_number+' saved as draft.');}
       else if(action==='cash_book_trip_advance'){setAdvance(blankAdvance);setNotice('Trip advance recorded.');}
       else if(action==='cash_book_trip_settle'){setSettlement(blankSettlement);setNotice('Trip advance reconciled.');}
-      else if(action==='cash_book_quick_note'){setQuickNote({date:'',description:''});setTab('history');setNotice('Quick Cash '+result.note_number+' saved for reconciliation.');}
       else if(action==='cash_book_match_note'){setNotice('Quick Cash '+result.note_number+' reconciled.');}
       else if(action==='cash_book_labour_draft'){setSelectedLabour([]);setLabourRows([]);setLoadedLabourDate('');setNotice('Labour payment '+result.entry_number+' saved as a draft.');}
       else if(action==='cash_book_supplier_draft'){setSupplierPayment({grv_id:'',account_id:'',date:'',amount:'',reference:''});setNotice('Supplier payment '+result.entry_number+' saved as a draft.');}
@@ -82,11 +90,22 @@ export default function CashBook(){
     finally{setBusy(false);}
   }
 
+  const post:CashSave=async(command,payload)=>{
+    if(busy)return false;
+    setBusy(true);setError('');setNotice('');
+    try{
+      const result=await saveCash(command,payload);
+      setNotice(command==='link'?result.reference+' linked. Cash balance unchanged.':result.reference+' confirmed in Cash Book.');
+      await load();return true;
+    }catch(failure){setError((failure as Error).message);return false;}
+    finally{setBusy(false);}
+  };
+  const jump=(next:typeof tab)=>{setTab(next);setPanel('');setPaymentId('');setError('');setNotice('');};
   const editDraft=(key:keyof typeof blankEntry,value:string)=>setDraft(current=>({...current,[key]:value}));
   const editAccount=(key:keyof typeof blankAccount,value:string)=>setAccount(current=>({...current,[key]:value}));
   const decision=(entry:Entry,command:'confirm'|'void')=>void save('cash_book_decision',{entry_id:entry.id,decision:command});
   function openTransaction(kind:'payment'|'receipt'){
-    setExpenseLines([]);setDraft({...blankEntry,kind});setError('');setNotice('');setTab('entries');
+    setExpenseLines([]);setDraft({...blankEntry,kind,entry_date:todayCash()});setError('');setNotice('');setTab('entries');
   }
   const entryDate=parseJsplDateInput(draft.entry_date);
   const valueDate=draft.value_date?parseJsplDateInput(draft.value_date):entryDate;
@@ -117,27 +136,29 @@ export default function CashBook(){
   }
 
   return <ScrollView key={tab} contentContainerStyle={styles.page}>
-    <StockV2Header title={({home:"Cash Book",quick:"Quick Cash",entries:"New "+draft.kind[0].toUpperCase()+draft.kind.slice(1),history:"Transaction History",accounts:"Cash Book Accounts",trips:"Trip Advances",labour:"Labour Payments",suppliers:"Supplier Invoices"})[tab]} dashboard allowMain={!!data}
-      backLabel={backToCashBook?'← Cash Book':undefined} onStock={backToCashBook?()=>{if(!busy)setTab('home');}:undefined}/>
+    <StockV2Header title={tab==='quick'?'Quick Cash':tab==='entries'?(draft.kind==='receipt'?'Cash In':'Cash Out'):tab==='accounts'?'Cash Accounts':'Cash Book'} dashboard allowMain={!!data}
+      backLabel={backToCashBook?'← Cash Book':undefined} onStock={backToCashBook?()=>{if(!busy)jump('history');}:undefined}/>
     {error?<><Text style={styles.error}>{error}</Text><StockRecovery scope="cash-book" onRecovered={()=>void load()}/></>:null}
     {notice?<Text style={styles.success}>{notice}</Text>:null}
-    {data?<>{tab==="home"?<><View style={styles.row}>
-      <StockButton title="New Payment" disabled={busy} onPress={()=>openTransaction('payment')}/>
-      <StockButton title="New Receipt" disabled={busy} onPress={()=>openTransaction('receipt')}/>
-      <StockButton title="Quick Cash" disabled={busy} onPress={()=>{setQuickNote({date:new Date().toLocaleDateString('en-GB'),description:''});setNotice('');setError('');setTab('quick');}}/>
-      <StockButton title="Transaction History" disabled={busy} onPress={()=>setTab('history')}/>
-      <StockButton title="Accounts" disabled={busy} onPress={()=>setTab('accounts')}/>
-      <StockButton title="Trip advances" disabled={busy} onPress={()=>setTab('trips')}/>
-      <StockButton title="Labour payments" disabled={busy} onPress={()=>setTab('labour')}/>
-      <StockButton title="Labour payment requests" disabled={busy} onPress={()=>router.push('/labour-payment-admin')}/>
-      <StockButton title="Supplier invoices" disabled={busy} onPress={()=>setTab('suppliers')}/>
-    </View></>:null}
+    {!error&&(!data||!desk)&&<Text style={styles.muted}>Loading Cash Book…</Text>}
+    {data&&desk?<>{!backToCashBook&&<View style={styles.row}>
+      {([['history','Transactions'],['suppliers','Supplier Invoices'],['trips','Town Trip Cash'],['labour','Labour Payments']] as const).map(([id,title])=>
+        <StockButton key={id} title={title} disabled={busy||tab===id} onPress={()=>jump(id)}/>)}
+    </View>}
+    {tab==='history'&&<><View style={styles.row}>
+      <StockButton title="Cash In" disabled={busy} onPress={()=>openTransaction('receipt')}/>
+      <StockButton title="Cash Out" disabled={busy} onPress={()=>openTransaction('payment')}/>
+      <StockButton title="Quick Cash" disabled={busy} onPress={()=>{jump('quick');setQuickNote({date:todayCash(),description:'',account:accountOptions.length===1?String(accountOptions[0].id):'',amount:''});}}/>
+      <StockButton title="Cash accounts" disabled={busy} onPress={()=>jump('accounts')}/>
+    </View>{reconcilePayment&&<CashMatch key={paymentId} desk={desk} accounts={accounts} busy={busy} save={post} payment={reconcilePayment} close={()=>setPaymentId('')}/>}</>}
     {tab==='accounts'&&accounts.map(record=><Text key={record.id} style={styles.text}>{record.name} · {record.currency} {record.balance}</Text>)}
-    {tab==='home'?null:tab==='quick'?<View style={styles.card}>
-      <StockDateField label="Date" value={quickNote.date} onChange={date=>setQuickNote(n=>({...n,date}))}/>
+    {tab==='quick'?<View style={styles.card}>
+      <View style={styles.row}><StockSelect label="Cash account" value={quickNote.account||null} options={accountOptions} onChange={v=>setQuickNote(n=>({...n,account:String(v??'')}))}/>
+        <StockDateField label="Date" value={quickNote.date} onChange={date=>setQuickNote(n=>({...n,date}))}/>
+        <StockField label="Amount out" numeric value={quickNote.amount} onChange={amount=>setQuickNote(n=>({...n,amount}))}/></View>
       <StockField label="Description" value={quickNote.description} onChange={description=>setQuickNote(n=>({...n,description}))}/>
-      <StockButton title="Save Quick Cash" disabled={busy||!parseJsplDateInput(quickNote.date)||!quickNote.description.trim()||quickNote.description.trim().length>500}
-        onPress={()=>void save('cash_book_quick_note',{date:parseJsplDateInput(quickNote.date),description:quickNote.description.trim()})}/>
+      <StockButton title="Confirm cash out" disabled={busy||!quickNote.account||!parseJsplDateInput(quickNote.date)||!validCash(quickNote.amount)||!quickNote.description.trim()||quickNote.description.trim().length>500}
+        onPress={()=>void post('quick',{...quickNote,date:parseJsplDateInput(quickNote.date),description:quickNote.description.trim()}).then(ok=>{if(ok)setTab('history');})}/>
       </View>:tab==='accounts'?<View style={styles.card}>
       <Text style={styles.title}>New account</Text>
       <StockField label="Account name" value={account.name} onChange={value=>editAccount('name',value)}/>
@@ -147,9 +168,14 @@ export default function CashBook(){
       <StockButton title="Create account" disabled={busy||!account.name.trim()||!openingDate||!account.opening_balance.trim()}
         onPress={()=>void save('cash_book_account',{...account,opening_date:openingDate})}/>
     </View>:tab==='trips'?<>
-      <View style={styles.card}>
+      <StockReport compact title="Town Trip Cash" rows={data.trips} primaryFilter="driver" columns={[
+        {key:'trip',title:'Trip',value:t=>'TL-'+t.trip_number,onPress:t=>{setTripFilter(t.id);setPanel('trip');setAdvance({...blankAdvance,trip_id:t.id});},exportValue:true},
+        {key:'driver',title:'Driver',value:t=>t.driver_name,width:240},{key:'date',title:'Trip date',value:t=>t.trip_date},
+        {key:'advance',title:'Cash advances',width:250,value:t=>data.advances.filter(a=>a.trip_id===t.id).map(a=>a.currency+' '+money(a.amount)).join(', ')},
+        {key:'settlement',title:'Status',value:t=>{const list=data.advances.filter(a=>a.trip_id===t.id);return !list.length?'No advance':list.some(a=>!a.settled_date)?'To reconcile':'Reconciled';}}]}/>
+      {panel==='trip'&&<>{desk.tripCash.filter(t=>t.trip===tripFilter).map(t=><Text key={t.po}>{t.po} · {t.supplier} · {t.reference} · {t.currency} {money(t.amount)} paid{t.remaining>0?' · '+money(t.remaining)+' awaiting a receipt or invoice':''}</Text>)}<StockButton title="Close trip details" disabled={busy} onPress={()=>setPanel('')}/><View style={styles.card}>
         <Text style={styles.title}>Record cash given to a driver</Text>
-        <StockSelect label="Town Trip" value={advance.trip_id} options={data.trips.map(trip=>({id:trip.id,label:'Trip '+trip.trip_number+' · '+trip.driver_name}))}
+        <StockSelect label="Town Trip" value={advance.trip_id} options={data.trips.filter(t=>t.id===tripFilter).map(trip=>({id:trip.id,label:'Trip '+trip.trip_number+' · '+trip.driver_name}))}
           onChange={value=>setAdvance(current=>({...current,trip_id:String(value??'')}))}/>
         <StockSelect label="Account used" value={advance.account_id}
           options={accountOptions.filter(option=>!data.advances.some(record=>record.trip_id===advance.trip_id&&record.account_id===option.id))}
@@ -159,7 +185,7 @@ export default function CashBook(){
         <StockButton title="Record advance" disabled={busy||!advance.trip_id||!advance.account_id||!(Number(advance.amount)>0)||!advanceDate}
           onPress={()=>void save('cash_book_trip_advance',{trip_id:advance.trip_id,account_id:advance.account_id,amount:advance.amount,entry_date:advanceDate})}/>
       </View>
-      {data.advances.map(record=><View key={record.id} style={styles.card}>
+      {data.advances.filter(a=>a.trip_id===tripFilter).map(record=><View key={record.id} style={styles.card}>
         <Text style={styles.title}>Trip {data.trips.find(trip=>trip.id===record.trip_id)?.trip_number} · {record.currency} {record.amount}</Text>
         {record.settled_date?<><Text style={styles.text}>Reconciled {displayJsplDate(record.settled_date)} · spent {record.spend} · returned {record.cash_returned} · {record.receipt_reference}</Text>
           {record.invoices.map(item=><Text key={item.invoice_number} style={styles.muted}>{item.invoice_number} · {record.currency} {item.amount} paid from advance</Text>)}</>
@@ -186,8 +212,12 @@ export default function CashBook(){
           </>:<><Text style={styles.text}>{record.currency} {record.outstanding} to reconcile</Text>
             <StockButton title="Open reconciliation" disabled={busy} onPress={()=>setSettlement({...blankSettlement,advance_id:record.id})}/></>}
       </View>)}
+      </>}
     </>:tab==='suppliers'?<>
-      <View style={styles.card}>
+      <CashTargetList kind="supplier" desk={desk} accounts={accounts} save={post} busy={busy}/>
+      <View style={styles.row}><StockButton title="Supplier payment draft" onPress={()=>setPanel(panel==='draft'?'':'draft')}/>
+        {creditOptions.length>0&&<StockButton title="Apply a supplier credit" onPress={()=>setPanel(panel==='credit'?'':'credit')}/>}</View>
+      {panel==='draft'&&<View style={styles.card}>
         <StockSelect label="Verified supplier invoice" value={supplierPayment.grv_id}
           options={invoices.filter(record=>Number(record.available)>0).map(record=>({id:record.id,label:record.invoice_number+' · '+record.supplier_name+' · '+record.available+' available'}))}
           onChange={value=>setSupplierPayment(current=>({...current,grv_id:String(value??''),account_id:''}))}/>
@@ -201,8 +231,8 @@ export default function CashBook(){
         <StockButton title="Save supplier payment draft" disabled={busy||!invoice||!supplierPayment.account_id||!supplierDay||
           !(Number(supplierPayment.amount)>0)||Number(supplierPayment.amount)>Number(invoice.available)||!supplierPayment.reference.trim()}
           onPress={()=>void save('cash_book_supplier_draft',{...supplierPayment,entry_date:supplierDay})}/>
-      </View>
-      {creditOptions.length?<View style={styles.card}>
+      </View>}
+      {panel==='credit'&&creditOptions.length?<View style={styles.card}>
         <Text style={styles.title}>Apply a supplier credit</Text>
         <StockSelect label="Invoice and credit note" value={credit.pair}
           options={creditOptions.map(option=>({id:creditKey(option),label:option.invoice_number+' · '+option.credit_note_number+' · '+option.supplier_name+' · '+option.owner_code}))}
@@ -218,7 +248,10 @@ export default function CashBook(){
             grv_id:selectedCredit.grv_id,credit_id:selectedCredit.credit_id,currency:credit.currency,amount:credit.amount,
           });}}/>
       </View>:null}
-    </>:tab==='labour'?<View style={styles.card}>
+    </>:tab==='labour'?<>
+      <CashTargetList kind="labour" desk={desk} accounts={accounts} save={post} busy={busy}/>
+      <View style={styles.row}><StockButton title={panel==='daily'?'Close daily records':'Unrequested daily labour'} onPress={()=>setPanel(panel==='daily'?'':'daily')}/></View>
+      {panel==='daily'&&<View style={styles.card}>
       <StockDateField label="Labour date (dd/mm/yyyy)" value={labourDate} onChange={value=>{setLabourDate(value);setLoadedLabourDate('');setLabourRows([]);setSelectedLabour([]);}}/>
       <StockButton title="Load labour records" disabled={busy||!labourDay} onPress={()=>void loadLabour()}/>
       {loadedLabourDate&&!labourRows.length?<Text style={styles.text}>No unpaid records for this date.</Text>:null}
@@ -243,7 +276,7 @@ export default function CashBook(){
             entry_date:paymentDay,value_date:paymentDay,reference:labourPayment.reference,narrative:'Labour for '+displayJsplDate(loadedLabourDate),
             amount:labourTotal,labour_date:loadedLabourDate,sources:labourSources.map(({source_type,source_id})=>({source_type,source_id}))})}/>
       </>:null}
-    </View>:tab==='entries'?<>
+    </View>}</>:tab==='entries'?<>
       <View style={styles.card}>
         <StockSelect label="Account" value={draft.account_id} options={accountOptions}
           onChange={value=>setDraft(current=>({...current,account_id:String(value??''),destination_id:''}))}/>
@@ -265,11 +298,15 @@ export default function CashBook(){
         </View>:null}
         <StockField label="Reference" value={draft.reference} onChange={value=>editDraft('reference',value)}/>
         <StockField label="Description" value={draft.narrative} onChange={value=>editDraft('narrative',value)}/>
+        <StockButton title="Save and confirm" disabled={!validDraft||!validCash(draft.amount)||expenseLines.some(l=>!l.part_id||!validCash(l.amount))||expenseLines.reduce((s,l)=>s+Number(l.amount),0)>Number(draft.amount)+0.000001}
+          onPress={()=>void post('post',{kind:draft.kind,account:draft.account_id,amount:draft.amount,date:entryDate,value_date:valueDate,reference:draft.reference,
+            description:draft.narrative,payee:draft.counterparty,expenses:expenseLines}).then(ok=>{if(ok){setDraft(blankEntry);setTab('history');}})}/>
         <StockButton title="Save draft" disabled={!validDraft||expenseLines.some(l=>!l.part_id||!(Number(l.amount)>0))||expenseLines.reduce((s,l)=>s+Number(l.amount),0)>Number(draft.amount)+0.000001}
           onPress={()=>void save('cash_book_draft',{...draft,entry_date:entryDate,value_date:valueDate,expense_allocations:expenseLines})}/>
       </View>
     </>:<CashBookHistory entries={data.entries} notes={data.notes??[]} balances={data.balances??[]} busy={busy} accountName={label}
       match={(note,entryId)=>void save('cash_book_match_note',{note_id:note.id,entry_id:entryId})}
+      payments={desk.payments} tripCash={desk.tripCash} links={desk.links} reconcile={id=>setPaymentId(id)}
       actions={entry=>entry.status==='draft'?<View style={styles.row}>
           <StockButton title="Confirm entry" disabled={busy} onPress={()=>decision(entry,'confirm')}/>
           <StockButton title="Void draft" disabled={busy} onPress={()=>decision(entry,'void')}/>

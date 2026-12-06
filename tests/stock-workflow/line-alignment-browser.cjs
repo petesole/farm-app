@@ -105,7 +105,7 @@ async function run(browser,width) {
     await page.goto(site+'/stock-v2-purchase-orders');await click(page,'New Purchase Order');await click(page,'Add product');
     const order=i=>[input(page,'Product '+i),input(page,'Quantity',i-1),input(page,'Unit price (optional)',i-1),button(page,'Remove line',i-1)];
     await checkLines(page,['Product','Quantity','Unit price (optional)'],order(1),order(2));
-    await page.goto(site+'/cashbook');await click(page,'New Payment');await click(page,'Allocate to a Job Card');await click(page,'Allocate to a Job Card');
+    await page.goto(site+'/cashbook');await click(page,'Cash Out');await click(page,'Allocate to a Job Card');await click(page,'Allocate to a Job Card');
     const expense=i=>[input(page,'Job Card expense',i),input(page,'Allocated amount',i),button(page,'Remove',i)];
     await checkLines(page,['Job Card expense','Allocated amount'],expense(0),expense(1));
     await page.goto(site+'/cashbook?view=history');

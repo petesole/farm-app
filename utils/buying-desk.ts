@@ -25,7 +25,7 @@ export type Desk = {access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;c
   trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[];moves:StockMove[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
-  const {data,error}=await supabase.rpc('jspl_buying_desk',{p_command:command,p_payload:payload,p_operation:operation??null});
+  const {data,error}=await supabase.rpc(command==='cash_trip_return'?'cash_book_trip':'jspl_buying_desk',{p_command:command==='cash_trip_return'?'return':command,p_payload:payload,p_operation:operation??null});
   if(error) throw Object.assign(new Error(error.message),{code:error.code});
   return data;
 }

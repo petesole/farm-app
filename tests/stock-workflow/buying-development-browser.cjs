@@ -28,8 +28,9 @@ async function displayFixture(context,role,configure){
   const admin=role==='admin', buyer=admin||role==='buyer', stores=role==='stock', driver=role==='driver';
   const access={can_main:admin,is_admin:admin,is_stock:admin||stores,is_buyer:buyer,is_driver:driver};
   const cashEntry=(day,number)=>({id:'entry-'+number,entry_number:number,reference:'Test receipt '+number,entry_date:day,created_at:day+'T12:00:00Z',kind:'receipt',status:'confirmed',currency:'USD',account_id:'USD-account',amount:'5.00',narrative:'Test deposit '+number});
-  const book={accounts:[],entries:[cashEntry('2026-11-10',1),cashEntry('2026-11-19',2)],notes:[],balances:[{currency:'USD',balance:'42.00'},{currency:'ZiG',balance:'5.00'}],
+  const book={accounts:[{id:"USD-account",name:"Petty cash",balance:"42.00",currency:"USD",active:true}],entries:[cashEntry('2026-11-10',1),cashEntry('2026-11-19',2)],notes:[],balances:[{currency:'USD',balance:'42.00'},{currency:'ZiG',balance:'5.00'}],
     trips:[],advances:[],tripInvoices:[],counterparties:[],expenses:[{id:'stationery',job_number:12,item_name:'Stationery',tracecode_name:'Admin'}]};
+  const cashDesk={payments:[],links:[],targets:[{kind:'labour',source:'wages',reference:'Labour request 7',party:'Labour',date:'2026-11-20',currency:'USD',total:12,remaining:12,history:[]}]};
   const lubricant={item_code:'LUBE',item_name:'Gear Oil',base_unit:'L',input_type:'Lubricants',input_category:'Lubricants',active:true,quantity:8,ao_quantity:0,owner_quantities:{JS:8,C73:3}};
   const petrol={...lubricant,item_code:'PET',item_name:'Petrol',input_type:'Fuel',input_category:'Fuel'};
   const mineral={...lubricant,item_code:'SPRAY',item_name:'Mineral spray oil',input_type:'Chemical',input_category:'Insecticide'};
@@ -73,6 +74,24 @@ async function displayFixture(context,role,configure){
     let response;
     if(u.pathname==='/auth/v1/token')response=session;
     else if(u.pathname==='/auth/v1/user')response=user;
+    else if(u.pathname==='/rest/v1/rpc/cash_book_trip_history')response=[];
+    else if(u.pathname==='/rest/v1/rpc/labour_payment_read')response={requests:[],accounts:[]};
+    else if(u.pathname==='/rest/v1/rpc/cash_book_reconcile'){
+      const {p_command:command,p_payload:p,p_operation:id}=req.postDataJSON();assert(admin);
+      if(command==='snapshot')response=cashDesk;
+      else if(command==='quick'){
+        const e={...cashEntry(p.date,3),id,kind:'payment',amount:Number(p.amount).toFixed(2),counterparty:'Quick Cash',reference:'QC-3',narrative:p.description};
+        book.entries.push(e);book.balances[0].balance=(Number(book.balances[0].balance)-Number(p.amount)).toFixed(2);
+        cashDesk.payments.push({...e,amount:Number(p.amount),remaining:Number(p.amount),quick:true});response={entry:id,reference:e.reference,amount:Number(p.amount)};
+      }else if(command==='link'){
+        const pay=cashDesk.payments.find(row=>row.id===p.entry),t=cashDesk.targets.find(row=>row.source===p.source);
+        assert(pay&&t&&t.kind===p.target_kind&&Number(p.amount)<=Math.min(pay.remaining,t.remaining));
+        t.remaining-=Number(p.amount);pay.remaining-=Number(p.amount);
+        t.history.push({reference:pay.reference,date:pay.entry_date,amount:Number(p.amount)});
+        cashDesk.links.push({id,entry_id:pay.id,description:t.reference,amount:Number(p.amount),reversed:false});
+        response={entry:pay.id,reference:pay.reference,amount:Number(p.amount)};
+      }else throw Error('Unexpected cash command '+command);
+    }
     else if(u.pathname==='/rest/v1/rpc/my_farm_app_roles')response=[role];
     else if(u.pathname==='/rest/v1/tracecode'||u.pathname==='/rest/v1/crop')response=[];
     else if(req.method()==='GET'&&u.pathname.endsWith('/stock-buying-development'))response=lookups[[...u.searchParams.keys()][0]||'snapshot'];
@@ -195,6 +214,30 @@ async function click(page, name) {
   }
 }
 
+async function checkCashBook(page,fixture){
+  const field=name=>page.getByRole('textbox',{name,exact:true});
+  await click(page,'Quick Cash');
+  await field('Amount out').waitFor();
+  assert.match(await field('Date').inputValue(),/^\d{2}\/\d{2}\/\d{4}$/);
+  if(!fixture){await click(page,'← Cash Book');await page.getByText('Current balance',{exact:true}).waitFor();return;}
+  await field('Date').fill('20/11/2026');await field('Amount out').fill('10');await field('Description').fill('Casual wages');
+  await click(page,'Confirm cash out');
+  await page.getByText('USD 32.00',{exact:true}).waitFor();
+  await click(page,'Labour Payments');
+  await click(page,'Labour request 7');
+  await field('Existing cash payment').click();await page.getByRole('button',{name:/QC-3.*Casual wages/}).click();
+  assert.equal(await field('Amount to apply').inputValue(),'10');await click(page,'Confirm payment link');
+  await page.getByText('QC-3 linked. Cash balance unchanged.',{exact:true}).waitFor();
+  await click(page,'Labour request 7');await page.getByText(/Outstanding 2.00 USD/).waitFor();
+  await click(page,'Transactions');await page.getByText('USD 32.00',{exact:true}).waitFor();
+  assert.deepEqual(await page.getByRole('button',{name:/^Reference (QC-3|Test receipt [12])$/}).evaluateAll(ns=>ns.map(n=>n.getAttribute('aria-label'))),['Reference QC-3','Reference Test receipt 2','Reference Test receipt 1']);
+  await field('Date from').fill('19/11/2026');await field('Date to').fill('19/11/2026');await field('Date to').press('Tab');
+  assert.equal(await page.getByRole('button',{name:/^Reference (QC-3|Test receipt [12])$/}).count(),1);
+  await page.getByText('USD 32.00',{exact:true}).waitFor();
+  await field('Date from').fill('20/11/2026');await page.getByText('Date from must be on or before Date to.').waitFor();
+  await field('Date from').fill('');await field('Date to').fill('');
+}
+
 async function check(browser, role, width) {
   const fixture=process.env.BUYING_TEST_DISPLAY_ONLY==='true';
   const email = fixture?'screen@example.invalid':process.env['BUYING_TEST_'+role.toUpperCase()+'_EMAIL'];
@@ -218,6 +261,10 @@ async function check(browser, role, width) {
     await page.getByPlaceholder('password', {exact:true}).fill(password);
     await page.getByText('Sign In',{exact:true}).click();
     await page.waitForURL(url => !url.pathname.endsWith('/login'), {timeout:40000});
+    if(process.argv.includes('--cash')){
+      await page.goto(site+'/cashbook');await checkCashBook(page,fixture);
+      assert.deepEqual(faults,[]);console.log('PASS Cash Book',width+'px');return;
+    }
     if(role==='admin')await click(page,'Stock');
     if(fixture){
       const approvals=page.getByRole('button',{name:/Approve Purchase Orders/});
@@ -248,50 +295,13 @@ async function check(browser, role, width) {
       const question=page.getByRole('textbox',{name:'Workflow question',exact:true});
       await question.fill('How do I use Quick Cash?');
       await click(page,'Ask');
-      await page.getByText(/Select Quick Cash, enter the date and description/).waitFor();
+      await page.getByText(/Open Quick Cash, choose the cash account/).waitFor();
       await click(page,'Close');
       await help.waitFor();
       await click(page,'Cash Book');
-      await click(page,'Quick Cash');
-      const field=name=>page.getByRole('textbox',{name,exact:true});
-      await field('Description').waitFor();
-      assert.equal(await page.getByRole('textbox').count(),2);
-      assert.match(await field('Date').inputValue(),/^\d{2}\/\d{2}\/\d{4}$/);
-      if(fixture){
-        await field('Date').fill('20/11/2026');
-        await field('Description').fill('Collect garage receipt');
-        await click(page,'Save Quick Cash');
-        await page.getByText('Quick Cash 1 saved for reconciliation.').waitFor();
-      }else{
-        await click(page,'← Cash Book');
-        await click(page,'Transaction History');
-      }
-      await page.getByText('Current balance',{exact:true}).waitFor();
-      if(fixture){
-        await page.getByText('USD 42.00',{exact:true}).waitFor();
-        await page.getByText('ZiG 5.00',{exact:true}).waitFor();
-        const history=page.getByRole('button',{name:/^(Quick Cash 1|Test receipt [12])$/});
-        assert.deepEqual(await history.evaluateAll(nodes=>nodes.map(x=>x.getAttribute('aria-label'))),['Quick Cash 1','Test receipt 2','Test receipt 1']);
-        await field('Date from').fill('19/11/2026');
-        await field('Date to').fill('19/11/2026');
-        await field('Date to').press('Tab');
-        assert.equal(await history.count(),1);
-        assert.equal(await history.first().getAttribute('aria-label'),'Test receipt 2');
-        await page.getByText('USD 42.00',{exact:true}).waitFor();
-        await field('Date from').fill('20/11/2026');
-        await page.getByText('Date from must be on or before Date to.').waitFor();
-        await field('Date from').fill('');
-        await field('Date to').fill('');
-        await page.getByRole('button',{name:'Quick Cash 1',exact:true}).click();
-        await field('Confirmed transaction').click();
-        await page.getByRole('button',{name:/19\/11\/2026.*Test receipt 2/}).click();
-        await click(page,'Reconcile note');
-        await page.getByText('Matched to Test receipt 2',{exact:true}).waitFor();
-        await page.getByText('USD 42.00',{exact:true}).waitFor();
-      }
-      await click(page,'← Cash Book');
+      await checkCashBook(page,fixture);
       assert.equal(await page.getByText('New Transfer',{exact:true}).count(),0);
-      await click(page,'New Receipt');
+      await click(page,'Cash In');
       await page.getByRole('textbox',{name:'Payer',exact:true}).click();
       await page.getByRole('textbox',{name:'Payer',exact:true}).fill('Screen payer');
       await page.getByText(/Add payer/i).first().waitFor();
@@ -302,7 +312,7 @@ async function check(browser, role, width) {
         await click(page,'Open Outstanding Job Cards');
         await page.getByText('Outstanding Job Cards (2)',{exact:true}).waitFor();
         await click(page,'← Outstanding Issues');
-        for(const [button,title] of [['Review Cash Book history','Transaction History'],['Reconcile trip advances','Trip Advances']]){
+        for(const [button,title] of [['Review Cash Book history','Current balance'],['Reconcile trip advances','Town Trip Cash']]){
           await click(page,button);await page.getByText(title,{exact:true}).first().waitFor();
           await click(page,'← Outstanding Issues');
         }
@@ -604,10 +614,10 @@ async function check(browser, role, width) {
   } finally {await context.close();}
 }
 
-module.exports={displayFixture,click};
+module.exports={displayFixture,click,checkCashBook};
 
 if(require.main===module)(async()=>{
   const browser=await chromium.launch({executablePath:process.env.BUYING_TEST_BROWSER||undefined,headless:true});
-  try{for(const role of ['admin','buyer','stock','driver'])for(const width of [1366,390])await check(browser,role,width);}
+  try{for(const role of process.argv.includes('--cash')?['admin']:['admin','buyer','stock','driver'])for(const width of [1366,390])await check(browser,role,width);}
   finally{await browser.close();}
 })().catch(error=>{console.error(error.message);process.exitCode=1;});
