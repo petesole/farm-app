@@ -9,9 +9,9 @@ import {stockRequest} from '@/utils/stock-workflow';
 
 const topics=[
   {title:'Job Cards',route:'/job-cards',body:'Job Cards opens the requirements list. Select New Job Card and choose General, Asset or Irrigation. Check outstanding items for that destination before adding parts. For equipment, select Vehicle Type and an active owned asset. Add category, part and quantity on each line. The price can be added later. Use + beside an earlier equipment purchase to reuse the part. Outstanding Job Cards shows how many cards are open. Finalising a card moves it to Historical Job Cards.'},
-  {title:'Buying',route:'/buying',body:'Start from a Job Card to carry its parts into a purchase order. On the Stock dashboard, Admin opens Approve Purchase Orders, selects the request, enters payment terms and approves it. Enter the actual delivery in Receiving. Admin verifies the receipt before stock changes.'},
+  {title:'Buying',route:'/buying',body:'Start from a Job Card to carry its parts into a purchase order. In Buying, Admin opens Authorisations to approve a BO, then issues a supplier PO for the quantity to collect and sets the payment terms. Enter the actual delivery in Receiving. Admin verifies the receipt before stock changes.'},
   {title:'Town Trips',route:'/town-trips',body:'Admin uses Add New Trip to assign authorised orders to a driver. Drivers open Historical Trips to report collections on their own trips. Outstanding trips appear in red. Collection alone does not change stock.'},
-  {title:'Stock Operations',route:'/stock-test',body:'In Awaiting Approval, Admin verifies a physical receipt. For oils and grease, open the Buyer’s Job Card, reserve the quantity, then issue what was handed out. Use Direct Issue for petrol and select the equipment and field or trace.'},
+  {title:'Stock',route:'/stock',body:'Use New Direct Order for a mixed request of seed, fertiliser, chemicals, welfare or trellising. Direct Issue also handles petrol. Issue parts and lubricants against the Job Card in Buying. Admin verifies deliveries in Buying before balances change.'},
   {title:'Cash Book',route:'/cashbook',body:'Quick Cash records money leaving a cash account. Enter the date, amount and description. In Labour Payments or Supplier Invoices, open a request or document and choose Link existing payment. Transactions shows the latest entry first and the balance by currency.'},
   {title:'Labour',route:'/labour',body:'Review the recorded labour. In Cash Book, open Labour payments, select the date and source rows, then choose the paying account and payee.'},
   {title:'Outstanding Issues',route:'/outstanding-issues',body:'Open a queue to see the orders, receipts, parts or advances that need attention. Select the item to continue in its own workflow.'},
@@ -36,7 +36,7 @@ export function ErpWalkthrough(){
   const steps=topics.filter(s=>access?.can_main||(
     s.route==='/job-cards'?(access?.is_buyer||access?.is_stock||access?.is_workshop):
     s.route==='/town-trips'?(access?.is_driver||access?.is_buyer||access?.is_stock):
-    s.route==='/buying'?access?.is_buyer:s.route==='/stock-test'?access?.is_stock:false));
+    s.route==='/buying'?access?.is_buyer:s.route==='/stock'?access?.is_stock:false));
   const topic=choice==='full'?steps[index]:steps.find(s=>s.route===choice)??steps[0];
   function launch(){
     const context=topics.find(t=>t.route===path);
@@ -61,7 +61,7 @@ export function ErpWalkthrough(){
               <View style={stockStyles.row}>
                 {choice==='full'&&index>0?<StockButton title="Previous" onPress={()=>setIndex(i=>i-1)}/>:null}
                 {choice==='full'&&index<steps.length-1?<StockButton title="Next" onPress={()=>setIndex(i=>i+1)}/>:null}
-                {topic.route!==path?<StockButton title={'Open '+topic.title} onPress={()=>{setOpen(false);router.push({pathname:topic.route,params:{from:'stock-dashboard'}});}}/>:null}
+                {topic.route!==path?<StockButton title={'Open '+topic.title} onPress={()=>{setOpen(false);router.push({pathname:topic.route,params:{from:path==='/stock'?'stock':'buying'}});}}/>:null}
               </View>
               <WorkflowQuestion key={topic.route} name={topic.route==='/cashbook'?'cashbook':'buying'}
                 topic={topic.title} guidance={topic.body} canAskOnline={topic.route==='/cashbook'?!!access.can_main:!!(access.is_buyer||access.can_main)}/>

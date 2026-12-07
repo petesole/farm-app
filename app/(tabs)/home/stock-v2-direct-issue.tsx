@@ -1,2 +1,2 @@
 import {Redirect} from "expo-router";
-export default function DirectIssue(){return <Redirect href="/stock-test?operation=Direct%20Issue"/>;}
+export default function DirectIssue(){return <Redirect href="/stock?operation=Direct%20Issue"/>;}

@@ -114,7 +114,7 @@ begin
  values(newjob,oldjob.vehicle_id,'Rollback verification',buyer,oldjob.card_type,oldjob.tracecode_id,current_date,oldjob.owner_company_id,oldjob.farm_id);
 
  select bal.item_id,bal.owner_id into strict iid,oid from stock_v2.quantity_balance bal join stock_v2.issue_company c using(owner_id) join stock_v2.location l using(location_id) join stock_v2.item i using(item_id)
- where c.enabled and l.location_code='TEST_WH' and i.active and not i.buying_direct_expense and stock_v2.available_after_job_reservations(bal.owner_id,bal.item_id,bal.location_id)>=1 limit 1;
+ where c.enabled and l.location_code='TEST_WH' and i.active and not i.buying_direct_expense and not stock_v2.po_without_job_card(i) and stock_v2.equipment_issue_kind(i.item_id) is null and stock_v2.available_after_job_reservations(bal.owner_id,bal.item_id,bal.location_id)>=1 limit 1;
  insert into stock_v2.buying_item_category(item_id,category_id) values(iid,orig.category_id) on conflict do nothing;
  insert into stock_v2.job_card(id,vehicle_id,work_description,requested_by,card_type,tracecode_id,transaction_date,owner_company_id,farm_id)
  values(other,oldjob.vehicle_id,'Rollback transfer',buyer,oldjob.card_type,oldjob.tracecode_id,current_date,oldjob.owner_company_id,oldjob.farm_id);

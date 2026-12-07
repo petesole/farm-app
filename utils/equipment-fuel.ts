@@ -18,6 +18,12 @@ export function equipmentIssueKind(p?:IssueProduct): 'DIESEL'|'PETROL'|null {
  if(/^petrol$/i.test(p.item_name.trim()))return 'PETROL';
  return null;
 }
+export function stockDirectIssueType(p:IssueProduct):string|null {
+ const type=p.input_type?.trim();
+ if (equipmentIssueKind(p)==='PETROL') return 'Petrol';
+ if (type==='Structures(New)' && p.input_category?.trim()==='Trellising(New)') return 'Trellising';
+ return ['Seed','Fertilizer','Chemical','Welfare','Trellising'].includes(type??'') ? type! : null;
+}
 export function eligibleEquipment(rows:Equipment[],kind:'DIESEL'|'PETROL') {
  return rows.filter(v=>!v.vehicle_discontinued&&!v.is_other&&v.fuel_type===kind);
 }

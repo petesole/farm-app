@@ -9,8 +9,8 @@ declare
   oil bigint; cat bigint; line bigint; doc bigint; movement_line bigint; part bigint;
   posted jsonb; op uuid:=gen_random_uuid(); general_job uuid:=gen_random_uuid(); general_part bigint; before_petrol numeric;
 begin
-  select u.id into strict buyer from auth.users u where stock_v2.can_buy(u.id) and not (stock_v2.workflow_access(u.id)->>'is_admin')::boolean limit 1;
-  select user_id into strict stores from stock_v2.staff_role where role_name='stock' and active and not stock_v2.can_buy(user_id) limit 1;
+  select u.id into strict buyer from auth.users u where stock_v2.workflow_access(u.id)->>'home_role'='buyer' limit 1;
+  select user_id into strict stores from stock_v2.staff_role where role_name='stock' and active and stock_v2.can_buy(user_id) limit 1;
   select v.vehicle_id,o.owner_id,replace(o.owner_code,'TEST_','') into strict tractor,own,own_code from public.vehicle v
     join public.company c on c.company_id=v.owner_company_id join stock_v2.owner o on o.owner_code='TEST_'||c.stock_owner_code and o.active
     join public.vehicle_type t using(vehicle_type_id) where c.owns_stock and c.owns_vehicles and t.active and v.ownership_status='owned'
@@ -87,8 +87,9 @@ begin
   insert into stock_v2.job_part_reservation_event(id,part_id,quantity_delta,actor) values(gen_random_uuid(),part,-2,stores);
   begin
     perform stock_v2.cancel_job_part_balance(stores,part,2,'Service complete');
-    raise exception 'Stores cancelled a part' using errcode='23514';
-  exception when raise_exception then if sqlerrm not like 'Buyer or Admin%' then raise; end if; end;
+    if not exists(select from stock_v2.job_part_cancellation where part_id=part and cancelled_by=stores) then raise exception 'Stores cancellation missing'; end if;
+    raise exception 'Undo the Stores cancellation check' using errcode='ZX001';
+  exception when sqlstate 'ZX001' then null; end;
   begin
     perform stock_v2.cancel_job_part_balance(buyer,part,5,'Service complete');
     raise exception 'Accepted a stale remaining quantity' using errcode='23514';

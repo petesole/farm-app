@@ -35,7 +35,7 @@ export default function JobRequirements({home=false,embedded=false,availability=
  const [data,setData]=useState<Data>();const [scope,setScope]=useState('outstanding');
  const [po,setPO]=useState('');
  const [stage,setStage]=useState(''),[openQty,setOpenQty]=useState('');
- const homeParams=params.from?{from:params.from}:{};
+ const homeParams=embedded?{returnTo:stockLocation('/buying',{view:'Job Cards'})}:{};
  const openCard=(id:string)=>router.push({pathname:'/job-cards',params:{...homeParams,from:'job-requirements',view:'outstanding',card:id}});
  const [selected,setSelected]=useState<Record<string,{qty:string;owner:string}>>({});
  const [funding,setFunding]=useState<Record<string,BoFunding>>({});
@@ -127,9 +127,9 @@ export default function JobRequirements({home=false,embedded=false,availability=
  <Text>{rows.some(r=>r.unit_price==null)?'Priced subtotal':'Total'} · {rows.reduce((v,r)=>v+Number(r.unit_price??0)*Number(selected[r.key].qty),0).toFixed(2)}</Text></View>)}
  <Button title="Send to Admin for authorisation" disabled={busy||!validDate||!chosen.length||chosen.some(r=>!canOrder(r)||!selected[r.key].owner||!(Number(selected[r.key].qty)>0&&Number(selected[r.key].qty)<=orderableQuantity(r)))} onPress={()=>void save('submit')}/></>:data?<>
  <View style={S.row}>
- {buy?<Button title="New Job Card" onPress={()=>router.push({pathname:'/job-cards',params:{view:'new',from:'job-requirements',...(embedded?{returnTo:stockLocation('/buying',{view:'Job Cards'})}:{})}})}/>:null}
- <Button title={outstandingCount==null?'Outstanding Job Cards':'Outstanding Job Cards ('+outstandingCount+')'} onPress={()=>router.push({pathname:'/job-cards',params:{view:'outstanding',from:'job-requirements'}})}/>
- <Button title="Historical Job Cards" onPress={()=>router.push({pathname:'/job-cards',params:{view:'history',from:'job-requirements'}})}/>
+ {buy?<Button title="New Job Card" onPress={()=>router.push({pathname:'/job-cards',params:{view:'new',from:'job-requirements',...homeParams}})}/>:null}
+ <Button title={outstandingCount==null?'Outstanding Job Cards':'Outstanding Job Cards ('+outstandingCount+')'} onPress={()=>router.push({pathname:'/job-cards',params:{view:'outstanding',from:'job-requirements',...homeParams}})}/>
+ <Button title="Historical Job Cards" onPress={()=>router.push({pathname:'/job-cards',params:{view:'history',from:'job-requirements',...homeParams}})}/>
  </View>
  <Select label="Show requirements" value={scope} options={[{id:'outstanding',label:'Outstanding'},{id:'received',label:'Received'}]} onChange={v=>{setScope(String(v??'outstanding'));setStage('')}}/>
  {scope==='outstanding'?<Select label="Line status" value={stage||null} options={[{id:'',label:'All statuses'},...statuses.map(id=>({id,label:id}))]} onChange={v=>setStage(String(v??''))}/>:null}

@@ -6,7 +6,7 @@ declare admin_id uuid;buyer_id uuid;store_id uuid;vendor bigint;carrier bigint;v
 begin
  select user_id into strict admin_id from public.app_user_role where lower(role_name)='admin' limit 1;
  select user_id into strict buyer_id from (select user_id from public.app_user_role where lower(role_name)='buyer' union select user_id from stock_v2.buying_staff_role where role_name='buyer')u where not (stock_v2.workflow_access(user_id)->>'is_admin')::boolean limit 1;
- select user_id into strict store_id from stock_v2.staff_role where active and role_name in('stock','clerk') and not stock_v2.can_buy(user_id) limit 1;
+ select user_id into strict store_id from stock_v2.staff_role where active and role_name in('stock','clerk') and stock_v2.can_buy(user_id) and not (stock_v2.workflow_access(user_id)->>'is_admin')::boolean limit 1;
  select min(supplier_id),max(supplier_id) into vendor,carrier from public.supplier;
  select min(vehicle_id) into vehicle from public.vehicle where fuel_type='DIESEL' and not vehicle_discontinued and not is_other;
  perform set_config('request.jwt.claim.sub',store_id::text,true);

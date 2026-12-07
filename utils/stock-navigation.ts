@@ -1,6 +1,8 @@
 const destinations = {
   '/stock-dashboard': 'Stock',
-  '/stock-test': 'Stock Operations',
+  '/stock': 'Stock',
+  '/stock-test': 'Stock',
+  '/(tabs)/control-panel': 'Control Panel',
   '/buying': 'Buying',
   '/outstanding-issues': 'Outstanding Issues',
   '/job-cards': 'Job Cards',
@@ -29,7 +31,7 @@ export function purchaseOrderApproval(returnTo: string, review?: string) {
 function destination(pathname: StockPath, params: Record<string, string> = {}) {
   const label = pathname === '/job-cards' && params.card ? 'Job Card'
     : pathname === '/town-trips' && params.trip ? 'Town Trip'
-    : pathname === '/stock-test' && ['Direct Issue', 'Stock Balances'].includes(params.operation) ? params.operation
+    : (pathname === '/stock-test' || pathname === '/stock') && ['Direct Issue', 'Stock Balances'].includes(params.operation) ? params.operation
     : destinations[pathname];
   return {label: '← ' + label, href: {pathname, params}};
 }
@@ -55,13 +57,13 @@ export function stockParent(params: RouteParams, moduleMenu = false) {
   if (saved) return saved;
   switch (params.from) {
     case 'stock-dashboard': return destination('/stock-dashboard');
-    case 'stock': return destination('/stock-test');
+    case 'stock': return destination('/stock');
     case 'buying': return destination('/buying');
     case 'outstanding-issues': return destination('/outstanding-issues');
-    case 'direct-issue': return destination('/stock-test', {operation: 'Direct Issue'});
+    case 'direct-issue': return destination('/stock', {operation: 'Direct Issue'});
     case 'job-card': return destination('/job-cards', {view: 'outstanding', card: params.job || ''});
     case 'town-trip': return destination('/town-trips', {view: 'history', trip: params.trip || ''});
     case 'approval': return destination('/stock-v2-approvals');
-    default: return destination(params.fromSpray ? '/stock-v2-spray-planning' : moduleMenu ? '/stock-dashboard' : '/stock-test');
+    default: return destination(params.fromSpray ? '/stock-v2-spray-planning' : moduleMenu ? '/stock-dashboard' : '/stock');
   }
 }

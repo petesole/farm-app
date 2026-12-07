@@ -10,7 +10,7 @@ import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 export type Action=(command:string,payload:Record<string,unknown>,success:string)=>Promise<boolean>;
 export const today=()=>new Date().toLocaleDateString('en-GB');
 const blank=()=>({key:stockUUID(),code:'',qty:'',price:''});
-export function DirectEditor({desk,rows,save,busy}:{desk:Desk;rows:BuyingLine[];save:Action;busy:boolean}){
+export function DirectEditor({desk,rows,save,busy,source='buying'}:{source?:'stock'|'buying';desk:Desk;rows:BuyingLine[];save:Action;busy:boolean}){
   const first=rows[0];
   const [version]=useState(first?.version??null);
   const [id]=useState(()=>first?.id??stockUUID());
@@ -20,12 +20,15 @@ export function DirectEditor({desk,rows,save,busy}:{desk:Desk;rows:BuyingLine[];
   const [date,setDate]=useState(first?displayJsplDate(first.date):today());
   const [lines,setLines]=useState(()=>rows.length?rows.map(r=>({key:String(r.position),code:r.line.item_code,qty:String(r.authorised),price:r.price==null?'':String(r.price)})):[blank()]);
   function change(key:string,patch:Partial<ReturnType<typeof blank>>){setLines(old=>old.map(l=>l.key===key?{...l,...patch}:l));}
-  const valid=!!owner&&!!parseJsplDateInput(date)&&lines.length>0&&lines.every(l=>l.code&&Number(l.qty)>0&&(!l.price||((supplier||funding.finance_aid)&&Number.isFinite(Number(l.price))&&Number(l.price)>=0)));
-  function submit(send:boolean){void save('direct',{id,version,owner,funding,supplier:supplier||null,date:parseJsplDateInput(date),submit:send,lines:lines.map(l=>({item_code:l.code,quantity:Number(l.qty),unit_price:l.price.trim()?Number(l.price):null}))},send?'Direct Order sent for BO authorisation.':'Direct Order saved.');}
+  const stockCodes=new Set(desk.stock_order_codes??[]);
+  const originalCodes=new Set(rows.map(r=>r.line.item_code));
+  const options=desk.items.filter(i=>source==='stock'?stockCodes.has(i.id):!stockCodes.has(i.id)||originalCodes.has(i.id));
+  const valid=!!owner&&!!parseJsplDateInput(date)&&lines.length>0&&lines.every(l=>options.some(i=>i.id===l.code)&&Number(l.qty)>0&&(!l.price||((supplier||funding.finance_aid)&&Number.isFinite(Number(l.price))&&Number(l.price)>=0)));
+  function submit(send:boolean){void save(source==='stock'?'stock_direct':'buying_direct',{id,version,owner,funding,supplier:supplier||null,date:parseJsplDateInput(date),submit:send,lines:lines.map(l=>({item_code:l.code,quantity:Number(l.qty),unit_price:l.price.trim()?Number(l.price):null}))},send?'Direct Order sent for BO authorisation.':'Direct Order saved.');}
   return <><View style={S.row}><Select label="Order for" options={orderCompanyOptions(desk.owners)} value={owner} onChange={v=>{setOwner(String(v??''));if(v!=='JS')setFunding(ordinaryFunding);}}/><Select label={funding.finance_aid?'Supplying merchant (if known)':'Supplier'} options={desk.suppliers} value={supplier} onChange={v=>setSupplier(String(v??''))}/><StockDateField label="Request date" value={date} onChange={setDate}/></View>
   {owner==='JS'&&<FundingFields value={funding} onChange={setFunding}/>}
   <StockLineTable columns={[{label:'Stock input',width:290,grow:1},{label:'Quantity',width:130},{label:'Unit price',width:150},{label:'',width:115}]} rows={lines.map(l=>({key:l.key,cells:[
-    <Select hideLabel label="Stock input" options={desk.items.filter(o=>o.id===l.code||!lines.some(x=>x.code===o.id))} value={l.code} onChange={v=>change(l.key,{code:String(v??'')})}/>,
+    <Select hideLabel label="Stock input" options={options.filter(o=>o.id===l.code||!lines.some(x=>x.code===o.id))} value={l.code} onChange={v=>change(l.key,{code:String(v??'')})}/>,
     <Field hideLabel label="Quantity" numeric value={l.qty} onChange={qty=>change(l.key,{qty})}/>,
     <Field hideLabel label="Unit price" numeric value={l.price} onChange={price=>change(l.key,{price})}/>,
     <Button title="Remove" disabled={busy} onPress={()=>setLines(old=>old.filter(x=>x.key!==l.key))}/>]}))}/>

@@ -136,7 +136,7 @@ export default function CashBook(){
   }
 
   return <ScrollView key={tab} contentContainerStyle={styles.page}>
-    <StockV2Header title={tab==='quick'?'Quick Cash':tab==='entries'?(draft.kind==='receipt'?'Cash In':'Cash Out'):tab==='accounts'?'Cash Accounts':'Cash Book'} dashboard allowMain={!!data}
+    <StockV2Header title={tab==='quick'?'Quick Cash':tab==='entries'?(draft.kind==='receipt'?'Cash In':'Cash Out'):tab==='accounts'?'Cash Accounts':'Cash Book'} dashboard stockRoot={!backToCashBook} allowMain={!!data}
       backLabel={backToCashBook?'← Cash Book':undefined} onStock={backToCashBook?()=>{if(!busy)jump('history');}:undefined}/>
     {error?<><Text style={styles.error}>{error}</Text><StockRecovery scope="cash-book" onRecovered={()=>void load()}/></>:null}
     {notice?<Text style={styles.success}>{notice}</Text>:null}

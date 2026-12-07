@@ -28,7 +28,7 @@ function landingForRole(roleName: string) {
   if (r === "admin") return "/(tabs)/main-dashboard";
   if (r === "operations") return "/(tabs)/jobs-app";
   if (r === "buyer") return "/(tabs)/buying";
-  if (r === "stock") return "/(tabs)/stock-dashboard";
+  if (r === "stock") return "/stock";
   if (r === "driver") return "/(tabs)/town-trips";
   if (r === "workshop") return "/(tabs)/job-cards";
   if (r === "manager") return "/(tabs)/fuel";
@@ -78,8 +78,9 @@ export default function LoginScreen() {
       const roles = (access || []).map((r: string) => norm(r));
       try {
         const stock=(await stockRequest("?stock_access=1")).access;
-        if(stock?.is_buyer)roles.push("buyer");
-        if(stock?.is_stock)roles.push("stock");
+        if(stock?.home_role)roles.push(stock.home_role);
+        else if(stock?.is_stock)roles.push("stock");
+        else if(stock?.is_buyer)roles.push("buyer");
         if(stock?.is_driver)roles.push("driver");
         if(stock?.is_workshop)roles.push("workshop");
       } catch { /* Existing assigned modules keep their access when Stock is unavailable. */ }

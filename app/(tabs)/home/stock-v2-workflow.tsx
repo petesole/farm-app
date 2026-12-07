@@ -4,7 +4,7 @@ import {JsplSearchCombo} from "@/components/jspl/JsplSearchCombo";
 import {isChemical,isFertilizer,hasStockMeasure,stockMeasure,concentrationUnit,displayConcentration} from '@/supabase/functions/_shared/stock-product-measures';
 import {StockProductEditor} from '@/components/jspl/StockProductEditor';
 import {stockRequest} from '@/utils/stock-workflow';
-import {Equipment,equipmentIssueKind,requiresLubricantJobCard,eligibleEquipment,validEquipmentDestination} from "@/utils/equipment-fuel";
+import {Equipment,equipmentIssueKind,stockDirectIssueType,eligibleEquipment,validEquipmentDestination} from "@/utils/equipment-fuel";
 import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {stockMutation} from "@/utils/stock-workflow";
 import {StockRecovery,StockSelect} from "@/components/jspl/StockWorkflowControls";
@@ -41,13 +41,15 @@ const uuid=()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const 
 const number=(x:string)=>Number(x);
 const currency=(n:number)=>Number.isFinite(n)?n.toFixed(2):"—";
 const tabs=["Purchase Orders","POs Outstanding","GRV","Stock Balances","Spray Planning","Stock Transfer","Direct Issue","Corrections","Supplier Returns","Stock Take","PO Corrections"] as const;
+const homeActions=['Stock Balances','Direct Issue','Stock Take','Stock Adjustment','Stock Transfer','Spray Planning','New Direct Order'] as const;
 const stockIcons={
+ "Stock Adjustment":"tune","New Direct Order":"shopping-cart",
  "Purchase Orders":"shopping-cart","POs Outstanding":"local-shipping","GRV":"receipt-long",
  "Stock Balances":"inventory-2","Spray Planning":"agriculture","Stock Transfer":"swap-horiz",
  "Direct Issue":"outbox","Corrections":"edit-note","Supplier Returns":"assignment-return",
  "Stock Take":"fact-check","PO Corrections":"edit",
 } as const;
-const stockIcon=(name:React.ComponentProps<typeof MaterialIcons>['name'])=><MaterialIcons name={name} size={28} color="#164932"/>;
+const stockIcon=(name:React.ComponentProps<typeof MaterialIcons>['name'])=><MaterialIcons aria-hidden name={name} size={28} color="#164932"/>;
 // Screen states also include the retained Planned Issue flow, beyond the dashboard buttons.
 type Tab=typeof tabs[number]|"Planned Issue";
 function Field({label,value,onChange,numeric=false,date=false}:{label:string;value:string;onChange:(v:string)=>void;numeric?:boolean;date?:boolean}){
@@ -56,7 +58,7 @@ function Field({label,value,onChange,numeric=false,date=false}:{label:string;val
 export default function StockV2Workflow(){
  const router=useRouter();
  const routeParams=useLocalSearchParams<{operation?:string}>();
- useEffect(()=>{if(routeParams.operation==="Direct Issue"||routeParams.operation==="Stock Balances")setTab(routeParams.operation)},[routeParams.operation]);
+ useEffect(()=>{if(routeParams.operation==="Direct Issue"||routeParams.operation==="Stock Balances")setTab(routeParams.operation);else if(!routeParams.operation)setTab(null)},[routeParams.operation]);
  const [workflow,setWorkflow]=useState<WorkflowContext|null>(null);
  useFocusEffect(useCallback(()=>{void stockContext().then(setWorkflow).catch(e=>setStatus(e.message));void refresh(false);},[]));
  const {width,height}=useWindowDimensions();
@@ -136,8 +138,8 @@ export default function StockV2Workflow(){
  const missingActiveCount=activesReady?products.filter(activeMissing).length:0;
  const activeDescription=(p:Item)=>chemicalActives[p.item_code]?.map(a=>a.name+" "+a.amount+" "+displayConcentration(a.unit)).join(" + ")||"—";
  const issueStock=(p?:Item)=>available(p,ownerCode);
- const directInputs=products.filter(p=>p.active&&!requiresLubricantJobCard(p)&&equipmentIssueKind(p)!=='DIESEL');
- const issueType=(p:Item)=>p.input_type?.trim()||'Unclassified';
+ const directInputs=products.filter(p=>p.active&&stockDirectIssueType(p)!==null);
+ const issueType=(p:Item)=>stockDirectIssueType(p)??'';
  const availableInputs=(line:Line)=>directInputs.filter(p=>!lines.some(l=>l.id!==line.id&&l.item_code===p.item_code));
  const changeIssueType=(line:Line,type:string)=>{
   const product=products.find(p=>p.item_code===line.item_code);
@@ -234,7 +236,7 @@ export default function StockV2Workflow(){
     const recostDone=Array.isArray(d.result?.cost_runs)?d.result.cost_runs.length:0;
     setStatus("Posted "+tab+" successfully. "+(d.result?.order_id?"PO #"+d.result.order_id:d.result?.document_id?"Document "+d.result.document_number:d.result?.job_id?"Job #"+d.result.job_id:"")+
       (action==="grv"||action==="direct_grv"?receiptMode==="dnote"?" — awaiting invoice and valuation.":recostPending.length?" — WA costing pending: "+recostPending.map((x:{reason:string})=>x.reason).join("; "):" — historical WA recalculated for "+recostDone+" product(s).":"")+
-      " — returned to Stock Operations.");setConfirmed(false);setRequest(null);await refresh(false);router.setParams({operation:''});setTab(null);
+      " — returned to Stock.");setConfirmed(false);setRequest(null);await refresh(false);router.setParams({operation:''});setTab(null);
    if(tab==="POs Outstanding")setOrderId(null);if(tab==="Planned Issue")setJobId(null);
    setLines([emptyLine(nextLine)]);setNextLine(n=>n+1);
   }catch(e){setStatus("Save not confirmed: "+(e instanceof Error?e.message:String(e)));if(tab==="Direct Issue")void refresh(false)}finally{setBusy(false)}
@@ -247,23 +249,18 @@ export default function StockV2Workflow(){
    <Image source={require("../../../assets/images/jspl_farm_watermark.png")} resizeMode="contain" style={[styles.watermark,{width:watermarkSize,height:watermarkSize}]}/>
   </View>
   <ScrollView style={styles.foreground} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-  <StockV2Header title={tab??"Stock Operations"} dashboard={tab===null} backLabel={tab?"← Stock Operations":undefined} allowMain={workflow?.access.can_main} onStock={tab===null?undefined:()=>switchTab(null)} onRefresh={tab===null?undefined:()=>void refresh()}/>
+  <StockV2Header title={tab??"Stock"} dashboard={tab===null} stockRoot={tab===null} peer={workflow?.access.is_stock?'Buying':undefined} backLabel={tab?"← Stock":undefined} allowMain={workflow?.access.can_main} onStock={tab===null?undefined:()=>switchTab(null)} onRefresh={tab===null?undefined:()=>void refresh()}/>
   {tab===null?<View style={styles.home}>
     <View style={styles.homeGrid}>
-     {workflow?.access.is_stock?<View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Job Cards" icon={stockIcon("build")} onPress={()=>router.push({pathname:"/job-cards",params:{from:"stock"}})}/></View>:null}
-     {workflow?.access.is_admin?<View style={styles.dashboardCard}><JsplDashboardButton fillTile title={"Awaiting Approval ("+workflow.awaiting+")"} icon={stockIcon("pending-actions")} description="Purchase orders, receipts, credit notes and counted stocktakes" onPress={()=>router.push("/stock-v2-approvals")}/></View>:null}
-     <View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Supplier Credit Notes" icon={stockIcon("credit-card")} onPress={()=>router.push("/(tabs)/home/stock-v2-credits")}/></View>
-     {workflow?.access.can_adjustments?<View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Stock Adjustment" icon={stockIcon("tune")} alertCount={workflow.adjustment_count??0} onPress={()=>router.push("/stock-v2-adjustments")}/></View>:null}
-     {workflow?.access.is_admin?<>
-      <View style={styles.dashboardCard}><JsplDashboardButton fillTile title="GRV Corrections" icon={stockIcon("edit-note")} onPress={()=>router.push("/stock-v2-grv-corrections")}/></View>
-      <View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Stock Staff Access" icon={stockIcon("people")} onPress={()=>router.push("/stock-v2-staff")}/></View>
-      <View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Manage Owners & Contracts" icon={stockIcon("description")} onPress={()=>router.push("/stock-v2-setup")}/></View>
-     </>:null}
-     <View style={styles.dashboardCard}><JsplDashboardButton fillTile title="Manage Suppliers" icon={stockIcon("store")} onPress={()=>router.push("/stock-v2-suppliers")}/></View>
-     {tabs.filter(x=>x!=="PO Corrections").map(x=><View key={x} style={styles.dashboardCard}>
-      <JsplDashboardButton fillTile title={x} icon={stockIcon(stockIcons[x])} alertCount={x==="Stock Balances"?missingActiveCount:x==="Spray Planning"?outstandingSprays:undefined}
-       description={x==="POs Outstanding"?String(new Set((snapshot?.orders??[]).filter(o=>o.ordered_quantity>o.received_quantity).map(o=>o.order_id)).size)+" outstanding orders":x==="GRV"?String(snapshot?.pending_invoice_count??0)+" pending invoices":undefined}
-       onPress={()=>x==="Spray Planning"?router.push("/stock-v2-spray-planning"):switchTab(x)}/>
+     {workflow?.access.is_stock&&homeActions.filter(x=>x!=="Stock Adjustment"||workflow.access.can_adjustments).map(x=><View key={x} style={styles.dashboardCard}>
+      <JsplDashboardButton fillTile title={x} icon={stockIcon(stockIcons[x])}
+       alertCount={x==="Stock Balances"?missingActiveCount:x==="Spray Planning"?outstandingSprays:x==="Stock Adjustment"?workflow.adjustment_count:undefined}
+       onPress={()=>{
+        if(x==="New Direct Order")router.push("/stock-direct-order");
+        else if(x==="Stock Adjustment")router.push("/stock-v2-adjustments");
+        else if(x==="Spray Planning")router.push("/stock-v2-spray-planning");
+        else switchTab(x);
+       }}/>
      </View>)}</View>
    </View>:null}
   <View style={styles.navActions}>
@@ -290,9 +287,9 @@ export default function StockV2Workflow(){
       {key:"unit",title:"Unit",width:75,value:x=>(hasStockMeasure(x.input_type)&&stockMeasure(x.base_unit))||x.base_unit},
       {key:"ai",title:"Active Ingredient",width:250,value:x=>activeDescription(x)},
       {key:"js_qty",title:"JS On Hand",kind:"number",width:110,value:x=>x.quantity},
-      {key:"js_mov",title:"JS Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"JS",returnTo:stockLocation('/stock-test',{operation:'Stock Balances'})}})},
+      {key:"js_mov",title:"JS Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"JS",returnTo:stockLocation('/stock',{operation:'Stock Balances'})}})},
       {key:"ao_qty",title:"AO On Hand",kind:"number",width:110,value:x=>x.ao_quantity},
-      {key:"ao_mov",title:"AO Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"AO"}})},
+      {key:"ao_mov",title:"AO Movements",width:116,value:()=>"Movements",onPress:x=>router.push({pathname:"/stock-v2-movements",params:{item_code:x.item_code,owner:"AO",returnTo:stockLocation('/stock',{operation:'Stock Balances'})}})},
       {key:"edit_product",title:"Product Details",width:120,filterable:false,value:()=>workflow?.access.is_admin?'Edit Product':'—',onPress:x=>workflow?.access.is_admin&&void editProduct(x)},
       {key:"last",title:"JS Last Purchase Price",kind:"number",width:160,value:x=>x.last_purchase_price},
       {key:"supplier",title:"JS Last Purchase Supplier",width:210,value:x=>x.last_purchase_supplier||"—"},
@@ -342,7 +339,7 @@ export default function StockV2Workflow(){
     {menu("crops",cropId===-1?"No Crop":crops.find(c=>c.crop_id===cropId)?.crop_name??"All crops",[{label:"All crops / No Crop",value:"all",onSelect:()=>{setCropId(null);setTraceId(null)}},{label:"No Crop",value:"no-crop",onSelect:()=>{setCropId(-1);setTraceId(null)}},...crops.map(c=>({label:c.crop_name,value:String(c.crop_id),onSelect:()=>{setCropId(c.crop_id);setTraceId(null)}}))])}
     {menu("traces",currentTrace?traceLabel(currentTrace):"Choose active tracecode",activeTraces.map(t=>({label:traceLabel(t),value:String(t.tracecode_id),onSelect:()=>{setTraceId(t.tracecode_id);setArea(String(t.tracecode_size??""));setPart("");}})),true)}
    </View>:null}
-   {tab==="Direct Issue"?<Pressable accessibilityRole="button" style={styles.refresh} onPress={()=>router.push({pathname:'/job-cards',params:{view:'outstanding',from:'direct-issue'}})}><ThemedText>Issue lubricants from a Job Card</ThemedText></Pressable>:null}
+   {tab==="Direct Issue"?<ThemedText>Issue parts and lubricants in Buying against their Job Card.</ThemedText>:null}
    {tab==="Direct Issue"&&showEquipmentColumn?<ThemedText>Select the petrol equipment and field or trace. Choose HS Workshop for general use.</ThemedText>:null}
    {((tab!=="Purchase Orders"&&tab!=="POs Outstanding")||(ownerReady&&(tab==="Purchase Orders"?contractReady:directGrv?contractReady:documentReady&&!!selectedPO)))?<><View style={styles.productSectionHeading}><ThemedText style={styles.section}>Product lines</ThemedText></View>
    <ScrollView horizontal nestedScrollEnabled contentContainerStyle={{flexGrow:1}}>

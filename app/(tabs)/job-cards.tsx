@@ -4,7 +4,7 @@ import {useFocusEffect,useLocalSearchParams,useRouter} from 'expo-router';
 import {Modal,ScrollView, Text, View,useWindowDimensions} from 'react-native';
 import JobRequirements from '../job-requirements';
 import {JobDestinationRequirements,useJobDestination} from '@/components/jspl/JobDestinationRequirements';
-import {purchaseOrderApproval,stockLocation} from '@/utils/stock-navigation';
+import {purchaseOrderApproval,stockLocation,stockParent} from '@/utils/stock-navigation';
 import {StockV2Header} from '@/components/jspl/StockV2Header';
 import {StockLineTable} from '@/components/jspl/StockLineTable';
 import {JobPartQuotes} from '@/components/jspl/JobPartQuotes';
@@ -41,7 +41,7 @@ const newPart = (): Part => ({category_id:null,item_code:'',quantity:'1',unit_pr
 
 export default function JobCards() {
   const router = useRouter();
-  const {from,view,card:cardId} = useLocalSearchParams<{from?:string;view?:string;card?:string}>();
+  const {from,view,card:cardId,returnTo:parentLocation} = useLocalSearchParams<{from?:string;view?:string;card?:string;returnTo?:string}>();
   const [data, setData] = useState<CardData>();
   const [canApprove,setCanApprove]=useState(false);
   useFocusEffect(useCallback(()=>{
@@ -146,7 +146,8 @@ export default function JobCards() {
         payload:{...(editingCard?{id:editingCard.id,revision:editingCard.revision}:{}),card_type:cardType,vehicle_id:vehicle,tracecode_id:trace,work_description:description.trim(),transaction_date:parseJsplDateInput(date),parts:parts.map(({quantity,unit_price,...part})=>({...part,quantity:Number(quantity),unit_price:unit_price.trim()?Number(unit_price):null}))},
       });
       closeForm();
-      if(from==='job-requirements')router.replace({pathname:'/job-requirements',params:{job:result.id,returnTo:'/stock-dashboard'}});
+      if(from==='job-requirements'&&parentLocation)router.replace(stockParent({returnTo:parentLocation}).href);
+      else if(from==='job-requirements')router.replace({pathname:'/job-requirements',params:{job:result.id,returnTo:'/buying'}});
       else showList('outstanding',result.id);
       setNotice('Job Card ' + result.job_number + ' saved.');
       await load();
@@ -293,7 +294,7 @@ export default function JobCards() {
   const returnTo=stockLocation('/job-cards',{from,view:currentList??undefined,card:opened??undefined});
   function goBack(){
     if(busy)return;
-    if(from==='job-requirements'&&(!editingCard||!editing)){if(router.canGoBack())router.back();else router.replace('/job-requirements');return;}
+    if(from==='job-requirements'&&(!editingCard||!editing)){if(parentLocation)router.replace(stockParent({returnTo:parentLocation}).href);else if(router.canGoBack())router.back();else router.replace('/job-requirements');return;}
     if(editing){closeForm();if(view==='new')showList(null);return;}
     if(opened){showList(currentList);closeDetails();return;}
     if(returnToMenu){showList(null);return;}
