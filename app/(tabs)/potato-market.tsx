@@ -17,6 +17,7 @@ type Presale={presale_id:string;reference:string;contract_date:string;customer_i
 type FieldV2={tracecode_id:number;tracecode_name:string;hectares:number;raw_kg:number;waste_kg:number;size_code:string;size_name:string;sort_order:number;processed_pockets:number;processed_kg:number;stock_pockets:number;stock_kg:number;sold_pockets:number;sold_kg:number;sold_value:number};
 type TransactionRow={entry_type:string;entry_id:string;entry_date:string;reference:string;customer_id:number;market_name:string;signed_amount:number;notes?:string|null};
 type PendingMarketDNote={dispatch_id:string;customer_id:number;market_name:string;dnote_number:string;dnote_date:string;pockets:number};
+type SeasonStockBalance = { season_id: number; season_name: string; size_code: string; pockets: number };
 type Correctable = Dispatch & {source:"normal"|"presale"|"divert";presale_id:string|null;prices:Record<string,number>};
 
 const sizes: [string, string][] = [["LARGE", "Large"], ["MEDIUM", "Medium"], ["SMEDIUM", "Small-Medium"], ["SMALL", "Small"], ["CHATS", "Chats"], ["CUTS", "Cuts"], ["BULLETS", "Bullets"], ["GREENS", "Greens"]];
@@ -59,6 +60,7 @@ export default function PotatoMarket() {
   const [transactionRows,setTransactionRows]=useState<TransactionRow[]>([]);
   const [selectedTransactionMarket,setSelectedTransactionMarket]=useState<number|null>(null);
   const [pendingMarketDNotes,setPendingMarketDNotes]=useState<PendingMarketDNote[]>([]);
+  const [seasonStockBalances,setSeasonStockBalances]=useState<SeasonStockBalance[]>([]);
   const [pendingSizes,setPendingSizes]=useState<{size_code:string;pockets:number}[]>([]);
   const [contractFields,setContractFields]=useState<Trace[]>([]);
   const [contractReference,setContractReference]=useState("");
@@ -91,6 +93,7 @@ export default function PotatoMarket() {
     setTransactionRows(data.transaction_rows || []);
     setPendingMarketDNotes(data.pending_market_dnotes || []);
     setPendingSizes(data.pending_stock_by_size || []);
+    setSeasonStockBalances(data.season_stock_balances || []);
     setContractFields(data.contract_fields || []);
     return data;
   }
@@ -563,6 +566,20 @@ export default function PotatoMarket() {
       {!!pendingSizes.length&&<Text style={{color:C.danger,fontWeight:"700"}}>
         Provisional stock: D-Notes still awaiting allocation — {pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · ")}
       </Text>}
+      {!!seasonStockBalances.length && <View style={{marginVertical:10,gap:5}}>
+        <Text style={{fontWeight:"700"}}>Season stock after dispatches (pockets)</Text>
+        <Text>Includes dispatched D-Notes awaiting stock. Field stock below follows confirmed field allocations.</Text>
+        {[...new Map(seasonStockBalances.map(row => [row.season_id, row.season_name])).entries()].map(([id, name]) =>
+          <View key={id} style={{flexDirection:"row",flexWrap:"wrap",gap:10}}>
+            <Text style={{fontWeight:"700"}}>{name}</Text>
+            {seasonStockBalances.filter(row => row.season_id === id).map(row =>
+              <Text key={row.size_code} style={Number(row.pockets) < 0 ? {color:C.danger,fontWeight:"700"} : undefined}>
+                {sizes.find(([code]) => code === row.size_code)?.[1] ?? row.size_code} {num(row.pockets)}
+              </Text>
+            )}
+          </View>
+        )}
+      </View>}
       <JsplSearchCombo label="Field" selector="trace"
         options={reportFields.map(f=>({id:f.id,label:f.name,active:true}))}
         value={selectedReportField}
