@@ -1,3 +1,4 @@
+import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {StockReport} from "@/components/jspl/StockReport";
 import {StockV2Header} from "@/components/jspl/StockV2Header";
 import {useEffect,useRef,useState} from "react";
@@ -8,7 +9,7 @@ import {ThemedView} from "@/components/themed-view";
 import {jsplColors,jsplSpacing,jsplRadii,jsplSizes} from "@/constants/jspl-design";
 import {supabase} from "../../../supabase";
 
-const endpoint="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-demo-workflow";
+const endpoint=stockV2Endpoint;
 type Movement={transaction_date:string;trans_id:number;description:string;stock_in:number;stock_out:number;stock_pos:number;unit_price:number|null;price_basis:string;document_number:string};
 type Result={item:{item_name:string;base_unit:string}|null;movements:Movement[];current_stock:number};
 const fmt=(n:number)=>n.toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:3});
@@ -30,7 +31,7 @@ export default function StockV2MovementReport(){
  const rows=result?.movements??[];
  return <ThemedView style={styles.root}>
   <StockV2Header title="Stock Movement Report"/>
-  <View style={styles.header}><View style={styles.productHeading}><View style={{flex:1,minWidth:0}}><ThemedText style={styles.heading}>{result?.item?.item_name??itemCode}</ThemedText><ThemedText style={styles.sub}>{owner} · {result?.item?.base_unit??""}</ThemedText></View><View style={styles.stockBox}><ThemedText style={styles.stockLabel}>Current stock</ThemedText><ThemedText style={styles.stockValue}>{loading?"…":fmt(Number(result?.current_stock??0))} {result?.item?.base_unit??""}</ThemedText></View></View></View>
+  <View style={styles.header}><View style={styles.productHeading}><View style={{flex:1,minWidth:0}}><ThemedText style={styles.heading}>{loading?"":result?.item?.item_name??itemCode}</ThemedText><ThemedText style={styles.sub}>{loading?"":owner} · {result?.item?.base_unit??""}</ThemedText></View><View style={styles.stockBox}><ThemedText style={styles.stockLabel}>Current stock</ThemedText><ThemedText style={styles.stockValue}>{loading?"…":fmt(Number(result?.current_stock??0))} {result?.item?.base_unit??""}</ThemedText></View></View></View>
   {loading?<ActivityIndicator/>:error?<ThemedText style={styles.error}>{error}</ThemedText>:<StockReport title={(result?.item?.item_name??itemCode)+' — '+owner+' Stock Movements'} rows={rows} measures={['stock_in','stock_out']} columns={[
    {key:'transaction_date',title:'Transaction Date',value:r=>r.transaction_date},
    {key:'document',title:'Document',value:r=>r.document_number},

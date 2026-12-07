@@ -11,6 +11,8 @@ export function JsplReturnNavigation(){
   if(path.includes("/rainfall/") || path==="/rainfall-entry")return null;
   // Stock screens supply their own single return control.
   if(path==="/stock" || path.endsWith("/stock-test") || path.includes("stock-v2-"))return null;
+  // These workflows provide their own return button to the originating list or dashboard.
+  if(/^\/(buying|cashbook|stock-dashboard|stock-direct-order|direct-issue|spray|job-cards|job-order-receiving|job-requirements|town-trips|outstanding-issues|diesel-costs|labour-payments|labour-payment-admin|labour-payment-history|weighbridge-market-accounts)$/.test(path))return null;
   // Promoted irrigation screens provide their own single branded return control.
   if(path.endsWith('/irrigation_main_dashboard')||path.includes('/home/irrigation/'))return null;
   if(path==='/labour'||path==='/labour-reports'||path==='/labour-date-report')return null;

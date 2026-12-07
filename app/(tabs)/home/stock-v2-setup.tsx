@@ -1,3 +1,4 @@
+import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {StockV2Header} from "@/components/jspl/StockV2Header";
 import {useEffect,useState} from "react";
 import {useRouter} from "expo-router";
@@ -6,7 +7,7 @@ import {ThemedText} from "@/components/themed-text";
 import {ThemedView} from "@/components/themed-view";
 import {supabase} from "../../../supabase";
 import {jsplColors,jsplSpacing,jsplRadii,jsplSizes} from "@/constants/jspl-design";
-const url="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-demo-workflow";
+const url=stockV2Endpoint;
 type Contract={contract_id:number;contract_code:string;contract_name:string;active:boolean};
 type Owner={owner_id:number;owner_code:string;owner_name:string;active:boolean;po_required_for_grv:boolean;po_requires_contract:boolean;default_contract_id:number|null;allow_direct_grv:boolean};
 type Trace={tracecode_id:number;tracecode_name:string;contract_id:number|null};
@@ -46,7 +47,7 @@ export default function StockSetup(){
    {contracts.map(c=><View key={c.contract_id} style={styles.item}>
     <View style={{flex:1}}><ThemedText style={styles.label}>{c.contract_code}</ThemedText><ThemedText>{c.contract_name} · {c.active?"Active":"Inactive"}</ThemedText></View>
     {button("Edit",()=>setSelectedContract({...c}))}
-    {button(c.active?"Deactivate":"Activate",()=>void save("save_contract",{...c,active:!c.active}))}
+    <View style={{width:108}}>{button(c.active?"Deactivate":"Activate",()=>void save("save_contract",{...c,active:!c.active}))}</View>
    </View>)}
    {selectedContract?<View style={styles.editor}><ThemedText style={styles.heading}>{selectedContract.contract_id?"Edit Contract":"New Contract"}</ThemedText>
     {field("Contract Code",selectedContract.contract_code,v=>setSelectedContract({...selectedContract,contract_code:v}))}

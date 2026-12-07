@@ -22,8 +22,9 @@ async function testEquipmentUI(db,admin,stock){
   return React.createElement(name==='Text'?'span':'div',{...(name==='Text'?{'data-color':style?.color}:{}),style:process.env.SPRAY_PREVIEW_DIR?{display:name==='Text'?'block':'flex',...(name==='Text'?{}:{flexDirection:'column',minWidth:0}),...previewStyle(style),...previewStyle(contentContainerStyle)}:undefined},children);
  };
  Module._load=function(name,parent,isMain){
+  if(name.startsWith('@expo/vector-icons'))return ()=>null;
   if(name==='react-native')return native;
-  if(name==='expo-router')return {useLocalSearchParams:()=>routeParams,usePathname:()=>"/stock-test",Tabs,Redirect:({href})=>React.createElement('div',{'data-redirect':href}),useRouter:()=>({push:navigate,replace:navigate}),router:{push:navigate,replace:navigate},useFocusEffect:cb=>React.useEffect(cb,[cb])};
+  if(name==='expo-router')return {useLocalSearchParams:()=>routeParams,usePathname:()=>"/stock-test",Tabs,Redirect:({href})=>React.createElement('div',{'data-redirect':href}),useRouter:()=>({push:navigate,replace:navigate,setParams:v=>Object.assign(routeParams,v)}),router:{push:navigate,replace:navigate,setParams:v=>Object.assign(routeParams,v)},useFocusEffect:cb=>React.useEffect(cb,[cb])};
   if(name==='@/components/themed-text')return {ThemedText:native.Text};
   if(name==='@/components/themed-view')return {ThemedView:native.View};
   if(name==='@react-native-async-storage/async-storage')return {getItem:async k=>storage.get(k)??null,setItem:async(k,v)=>storage.set(k,v),removeItem:async k=>storage.delete(k)};
@@ -97,23 +98,22 @@ async function testEquipmentUI(db,admin,stock){
  await fill('Other description (required)','Border mistblower');await click('☐ Confirm transaction');check(button('Post Direct Issue').disabled,'Petrol description cannot bypass required field');
  await click('Choose active tracecode  ▾');await click('HS Workshop');await click('☐ Confirm transaction');check(!button('Post Direct Issue').disabled,'HS Workshop makes general petrol issue valid despite legacy inactive crop link');
  const count=Number((await db.query('select count(*) as n from stock_v2.movement')).rows[0].n);await click('Post Direct Issue');await until(()=>document.body.textContent.includes('Posted Direct Issue successfully'),'Equipment issue posted');check(Number((await db.query('select count(*) as n from stock_v2.movement')).rows[0].n)===count+1,'Direct issue UI deducts stock once and returns home');check(Number((await db.query('select external_tracecode_id from stock_v2.movement order by movement_id desc limit 1')).rows[0].external_tracecode_id)===74,'General petrol is posted to original HS Workshop trace');
- // Reopen: petrol offers only petrol machines; switching products clears prior destinations.
+ // Petrol keeps its equipment selector. The direct picker excludes machinery lubricants.
  await click('Direct Issue');await until(()=>button('Select product ▾'),'New issue ready');await click('Select product ▾');await click('Petrol (L) · Available: 93.000 L');await combo('Petrol — Equipment','Renamed bike');
  await settle(()=>{const input=document.querySelector('input[aria-label="Petrol — Equipment"]');input.blur();input.focus()});check(!button('Tractor A'),'Petrol selector excludes diesel equipment');await click('Close');
- await click('Petrol ▾');await click('Gear Oil (L) · Available: 97.000 L');check(document.querySelector('input[aria-label="Gear Oil — Equipment"]').value==='','Changing product clears equipment destination');
- check(document.querySelector('input[aria-label="Quantity to issue OIL"]').parentElement.parentElement.contains(document.querySelector('input[aria-label="Gear Oil — Equipment"]')),'Oil vehicle selector is on its own product row');
- await combo('Gear Oil — Equipment','Tractor A');snapshot('oil-inline-equipment');await fill('Quantity to issue OIL','1');await click('☐ Confirm transaction');check(!button('Post Direct Issue').disabled,'Oil needs only equipment and quantity');check(!button('HS Workshop  ▾')&&!button('Choose active tracecode  ▾'),'Oil-only issue hides field selection');
- await click('Post Direct Issue');await until(()=>document.body.textContent.includes('Posted Direct Issue successfully'),'Oil-only issue posted');check((await db.query('select external_tracecode_id from stock_v2.movement order by movement_id desc limit 1')).rows[0].external_tracecode_id===null,'Oil-only screen posts no field allocation');
+ await click('Petrol ▾');
+ check(![...document.querySelectorAll('button')].some(b=>b.textContent.startsWith('Gear Oil (')), 'Machinery lubricants are excluded from Stock Direct Issue');
+ check(document.body.textContent.includes('Issue parts and lubricants in Buying against their Job Card'), 'Stock directs the operator to the Job Card for lubricants');
  const stockFetch=global.fetch;
  // Exercise balance details with a designated Stores operator before continuing the Admin catalogue tests.
  await db.query("insert into stock_v2.balance_detail_editor(user_id) values($1)",[stock]);
- await db.query("update stock_v2.item set input_type='Fertilizer' where item_code='OIL'");
  actor=stock;await settle(()=>mount.render(null));routeParams={operation:'Stock Balances'};await render('(tabs)/home/stock-v2-workflow');
- await until(()=>button('Edit Details'),'Stores can open balance details');await click('Edit Details');await until(()=>button('Save Details')&&!button('Save Details').disabled,'Stores details loaded');
+ const editFertilizer=async()=>{const action=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Edit Details'&&b.parentElement.textContent.includes('Stores test fertilizer'));await until(action,'Stores fertilizer details available');await settle(()=>action().click());};
+ await until(()=>button('Edit Details'),'Stores can open balance details');await editFertilizer();await until(()=>button('Save Details')&&!button('Save Details').disabled,'Stores details loaded');
  check(!document.querySelector('input[aria-label="Product Name / Rename"]')&&!button('Add Active Ingredient'),'Stores sees unit and foliar option for an ordinary fertilizer');
  await combo('Foliar fertilizer','Yes');await click('Add Active Ingredient');await click('Add New Active Ingredient 1');await fill('New Active Ingredient Name','Test active');await click('Use Active Ingredient');
  await fill('Concentration (g/Lt) 1','50');await click('Save Details');await until(()=>!button('Verify Save / Return')&&!button('Save Details')&&document.body.textContent.includes('Test active 50 g/Lt'),'Liquid foliar details refreshed');
- await click('Edit Details');await until(()=>button('Save Details')&&!button('Save Details').disabled,'Foliar details reopened');await combo('Unit of Measure','Kgs');
+ await editFertilizer();await until(()=>button('Save Details')&&!button('Save Details').disabled,'Foliar details reopened');await combo('Unit of Measure','Kgs');
  check(document.querySelector('input[aria-label="Concentration (g/kg) 1"]').value===''&&button('Save Details').disabled,'Changing dimension requires re-entry of concentration');
  await fill('Concentration (g/kg) 1','75');await click('Save Details');await until(()=>!button('Save Details')&&document.body.textContent.includes('Test active 75 g/kg'),'Solid concentration persisted');
  actor=admin;await settle(()=>mount.render(null));routeParams={operation:'Stock Balances'};await render('(tabs)/home/stock-v2-workflow');await until(()=>button('+ New Product'),'Admin balance catalogue ready');

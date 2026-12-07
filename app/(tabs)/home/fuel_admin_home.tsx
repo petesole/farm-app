@@ -65,6 +65,8 @@ export default function FuelAdminHomeScreen() {
         </ThemedText>
       </ThemedView>
 
+      <Pressable style={styles.button} onPress={() => router.push({pathname:'/diesel-costs' as never,params:{from:'fuel'}})}><ThemedText style={styles.buttonText}>Diesel Received and fuel costing</ThemedText></Pressable>
+
       <ThemedText style={styles.heading}>Corrections</ThemedText>
 
       <Pressable

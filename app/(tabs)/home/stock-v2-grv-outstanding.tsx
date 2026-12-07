@@ -1,3 +1,4 @@
+import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {StockRecovery} from "@/components/jspl/StockWorkflowControls";
 import {stockMutation,stockRequest} from "@/utils/stock-workflow";
 import {StockSelect,StockField} from "@/components/jspl/StockWorkflowControls";
@@ -9,7 +10,7 @@ import {ThemedText} from "@/components/themed-text";
 import {ThemedView} from "@/components/themed-view";
 import {supabase} from "../../../supabase";
 import {jsplColors,jsplSpacing,jsplRadii} from "@/constants/jspl-design";
-const endpoint="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-demo-workflow";
+const endpoint=stockV2Endpoint;
 type Line={document_id:number;document_date:string;delivery_note:string;delivery_note_date:string|null;supplier_name:string;owner_code:string;item_code:string;item_name:string;base_unit:string;line_id:number;quantity:number;original_price:number|null;po_price?:number|null;original_price_source?:string|null};
 const dateISO=(value:string)=>parseJsplDateInput(value) ?? null;
 const formatDate=(v:string|null|undefined)=>{if(!v)return "—";const s=String(v);if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4);return /^\d{2}\/\d{2}\/\d{4}$/.test(s)?s:"—";};
@@ -24,7 +25,7 @@ export default function GRVOutstanding(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
  const load=async()=>{setBusy(true);try{const {data:{session}}=await supabase.auth.getSession();if(!session?.access_token)throw Error("Sign in required");const r=await fetch(endpoint+"?outstanding_dnotes=1",{headers:{authorization:"Bearer "+session.access_token}});const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load outstanding D Notes");setRows(d.rows??[]);setCredits((await stockRequest("?linked_credit_options=1")).rows??[]);}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}};
  useEffect(()=>{void load()},[]);
- const owners=["JS","AO"];
+ const owners=[...new Set(rows.filter(row=>row.quantity>0).map(row=>row.owner_code))].sort();
  const ownerCount=(code:string)=>new Set(rows.filter(x=>x.owner_code===code).map(x=>x.document_id)).size;
  const suppliers=useMemo(()=>[...new Set(rows.filter(x=>x.owner_code===owner).map(x=>x.supplier_name))].sort(),[rows,owner]);
  const outstanding=rows.filter(x=>x.owner_code===owner&&x.supplier_name===supplier).sort((a,b)=>String(a.delivery_note_date||a.document_date).localeCompare(String(b.delivery_note_date||b.document_date))||a.document_id-b.document_id||a.line_id-b.line_id);
@@ -37,9 +38,9 @@ export default function GRVOutstanding(){
   const grouped=new Map<string,{item_code:string;invoice_quantity:number;unit_price:number}>();
   for(const line of included){const price=Number(prices[line.line_id]);const prev=grouped.get(line.item_code);if(prev&&prev.unit_price!==price)throw Error("Different prices for the same product must be invoiced separately.");grouped.set(line.item_code,{item_code:line.item_code,invoice_quantity:(prev?.invoice_quantity??0)+Number(quantities[line.line_id]??line.quantity),unit_price:price});}
   const payload={source_credit_id:sourceCredit,credit_link_reason:linkReason,owner_code:owner,supplier,invoice_number:invoice.trim(),invoice_date:dateISO(date),receipt_date:dateISO(date),invoice_lines:[...grouped.values()],allocations:included.map(x=>({line_id:x.line_id,quantity:Number(quantities[x.line_id]??x.quantity)})),new_receipts:[],po_allocations:[]};
-  const posted=await stockMutation("combined-grv",{action:"combined_grv",payload});
+  const queued=await stockMutation("combined-grv",{action:"combined_grv",payload});
   setSourceCredit(null);setLinkReason("");
-  setSupplier("");setInvoice("");setDate("");setPrices({});setQuantities({});setChecked([]);setSuccess(posted.result.valuation_pending?"Partial invoice recorded. Remaining receipt quantities stay outstanding; final valuation awaits the remaining invoices.":"GRV posted and valued without receiving stock again.");await load();
+  setSupplier("");setInvoice("");setDate("");setPrices({});setQuantities({});setChecked([]);setSuccess("Receipt "+queued.result.request_number+" submitted for Admin verification.");await load();
  }catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}};
  const choice=(id:string,selected:boolean,onPress:()=>void,label:string)=><Pressable key={id} onPress={onPress} style={[s.option,selected&&s.active]}><ThemedText style={selected?s.activeText:undefined}>{label}</ThemedText></Pressable>;
  return <ThemedView style={s.root}><ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
@@ -51,11 +52,11 @@ export default function GRVOutstanding(){
   {!!supplier?<View style={s.panel}><StockSelect label="Related approved credit (optional)" value={sourceCredit} options={credits.filter(c=>c.owner_code===owner&&c.supplier_name.trim().toLowerCase()===supplier.trim().toLowerCase()).map(c=>({id:Number(c.credit_id),label:c.credit_note_number+" · "+formatDate(c.credit_note_date)+" · "+c.total_amount}))} onChange={v=>setSourceCredit(v==null?null:Number(v))}/>{sourceCredit?<StockField label="Reason for linked GRV" value={linkReason} onChange={setLinkReason}/>:null}</View>:null}
   {documentReady?<View style={s.panel}><ThemedText style={s.label}>Outstanding D Notes — tick the lines included on this invoice</ThemedText>
    <ScrollView horizontal><View>
-    <View style={s.trow}>{["Select","D Note #","Date (dd/mm/yyyy)","Product","Quantity Received","PO Price","Actual Price"].map((h,i)=><ThemedText key={h} style={[s.tcell,i===2&&s.wide,s.bold]}>{h}</ThemedText>)}</View>
+    <View style={s.trow}>{["Select","D Note #","Date (dd/mm/yyyy)","Product","Quantity Received","PO Price","Actual Price"].map(h=><ThemedText key={h} style={[s.tcell,h==="Product"&&s.wide,s.bold]}>{h}</ThemedText>)}</View>
     {outstanding.map(x=><View key={x.line_id} style={s.trow}><Pressable style={s.tcell} onPress={()=>setChecked(old=>old.includes(x.line_id)?old.filter(id=>id!==x.line_id):[...old,x.line_id])}><ThemedText style={{fontSize:22,color:jsplColors.primary}}>{checked.includes(x.line_id)?"☑":"☐"}</ThemedText></Pressable><ThemedText style={s.tcell}>{shortDNote(x)}</ThemedText><ThemedText style={s.tcell}>{formatDate(x.delivery_note_date||x.document_date)}</ThemedText><ThemedText style={[s.tcell,s.wide]}>{x.item_name} ({x.base_unit})</ThemedText><View style={s.tcell}><ThemedText>Uninvoiced: {x.quantity}</ThemedText><TextInput accessibilityLabel={"Invoice quantity "+x.line_id} keyboardType="decimal-pad" editable={checked.includes(x.line_id)} value={quantities[x.line_id]??String(x.quantity)} onChangeText={v=>setQuantities(q=>({...q,[x.line_id]:v}))}/></View><ThemedText style={s.tcell}>{x.po_price==null?"—":Number(x.po_price).toFixed(2)}</ThemedText><TextInput style={[s.tcell,checked.includes(x.line_id)?s.required:null]} editable={checked.includes(x.line_id)} keyboardType="decimal-pad" placeholder={checked.includes(x.line_id)?"Required":"Select first"} value={prices[x.line_id]??""} onChangeText={v=>setPrice(x.line_id,v)}/></View>)}
    </View></ScrollView>
    <ThemedText style={s.muted}>{included.length} line(s) entered. Only checked lines are invoiced; physical receipts remain unchanged; invoice quantities may be partial.</ThemedText>
-   <Pressable style={[s.submit,busy&&s.disabled]} disabled={busy} onPress={()=>void submit()}><ThemedText style={s.submitText}>SAVE INVOICE GRV</ThemedText></Pressable>
+   <Pressable style={[s.submit,busy&&s.disabled]} disabled={busy} onPress={()=>void submit()}><ThemedText style={s.submitText}>Submit invoice for verification</ThemedText></Pressable>
   </View>:null}</>:null}
  </ScrollView></ThemedView>;
 }

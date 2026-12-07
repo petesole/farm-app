@@ -27,7 +27,7 @@ const root=require('path').resolve(__dirname,'../..');
  await rejects(()=>q('select stock_v2.workflow_require($1)',[other]),/Stock staff access/,'Unassigned user rejected');
  await rejects(()=>q('select stock_v2.workflow_require($1,true)',[stock]),/Stock Admin access/,'Stock cannot act as Admin');
  await q('select stock_v2.workflow_require($1,true)',[stockAdmin]);check(true,'Stock Admin role accepted');
- await db.exec(`insert into stock_v2.owner(owner_code,owner_name) values('TEST_JS','JS'),('TEST_AO','AO');insert into stock_v2.location(location_code,location_name) values('TEST_WH','Test store');insert into stock_v2.supplier(supplier_name) values('Supplier A');insert into stock_v2.item(item_code,item_name,base_unit) values('ITEM1','Test input','kg');insert into stock_v2.owner_policy(owner_id,allow_direct_grv,po_requires_contract,po_required_for_grv) select owner_id,true,false,false from stock_v2.owner;`);
+ await db.exec(`insert into stock_v2.owner(owner_code,owner_name) values('TEST_JS','JS'),('TEST_AO','AO');insert into stock_v2.location(location_code,location_name) values('TEST_WH','Test store');insert into stock_v2.supplier(supplier_name) values('Supplier A');insert into stock_v2.item(item_code,item_name,base_unit,input_type) values('ITEM1','Test input','kg','Welfare');insert into stock_v2.owner_policy(owner_id,allow_direct_grv,po_requires_contract,po_required_for_grv) select owner_id,true,false,false from stock_v2.owner;`);
  const payload={owner_code:'JS',supplier:'Supplier A',order_date:'2026-11-12',lines:[{item_code:'ITEM1',quantity:100,unit_price:10}]};let id=uuid();
  const cmd=async(actor,op,command,data)=>scalar('select stock_v2.workflow_command($1,$2,$3,$4::jsonb)',[actor,op,command,JSON.stringify(data)]);
  let d=await cmd(stock,uuid(),'save',{id,kind:'po',payload});check(d.status==='draft','PO saves draft');
@@ -69,13 +69,22 @@ const root=require('path').resolve(__dirname,'../..');
  await rejects(()=>cmd(stock,uuid(),'submit',{id:uuid(),payload}),/kind/,'Missing document kind rejected');
  check(Number(await scalar('select count(*) from stock_v2.approval_audit'))>=6,'Lifecycle decisions audited');
  await q('select stock_v2.workflow_assign_staff($1,$2,\'clerk\',false,\'Disable test user\')',[admin,stock]);await rejects(()=>q('select stock_v2.workflow_require($1)',[stock]),/Stock staff/,'Disabled Stock role rejected');
+ await require('./job-card-destination.cjs').installBuying(db);
  const {edge}=require('./edge-harness.cjs');const adminAPI=edge(db,'stock-v2-demo-workflow',admin),otherAPI=edge(db,'stock-v2-demo-workflow',other);
  for(const query of ['?workflow_context=1','?grv_corrections=1','?stock_staff=1','?po_corrections=1','?correction_dnotes=1','?stocktake_list=1','?adjustment_stock=1']){const response=await adminAPI(query);assert.equal(response.status,200,JSON.stringify(response));check(true,'Edge SQL '+query);}
  check((await otherAPI('?workflow_context=1')).status!==200,'Edge denies unassigned user');
  const creditRead=await edge(db,'stock-v2-credits',stockAdmin)();assert.equal(creditRead.status,200,JSON.stringify(creditRead));check(true,'Credit history endpoint reads existing documents');
  check((await adminAPI('',{action:'order',request_id:uuid(),payload})).status===409,'Legacy PO action cannot bypass approval');
  await q('select stock_v2.workflow_assign_staff($1,$2,\'clerk\',true,\'Re-enable for transaction tests\')',[admin,stock]);const stockAPI=edge(db,'stock-v2-demo-workflow',stock);
- const post=async(api,body)=>{const r=await api('',body);assert.equal(r.status,200,JSON.stringify(r));return r.body.result};
+ const post=async(api,body)=>{
+  const r=await api('',body);assert.equal(r.status,200,JSON.stringify(r));
+  if(body.action==='combined_grv'){
+   assert.equal(r.body.result.status,'pending');
+   const verified=await adminAPI('',{action:'decide_receipt',operation_id:uuid(),receipt_id:r.body.result.id,decision:'verify'});
+   assert.equal(verified.status,200,JSON.stringify(verified));return verified.body.result.posting;
+  }
+  return r.body.result;
+ };
  let count=await post(stockAPI,{action:'stocktake_create',operation_id:uuid(),owner_code:'JS',location_code:'TEST_WH',item_codes:['ITEM1']});
  await post(stockAPI,{action:'stocktake_save',operation_id:uuid(),owner_code:'JS',location_code:'TEST_WH',take_id:count.take_id,lines:[{item_code:'ITEM1',counted_quantity:85}]});
  await post(stockAPI,{action:'stocktake_submit',operation_id:uuid(),owner_code:'JS',location_code:'TEST_WH',take_id:count.take_id});
@@ -156,5 +165,7 @@ const root=require('path').resolve(__dirname,'../..');
  if(fs.existsSync(root+'/app/sprayer.tsx'))passed+=await require('./phone-offline.cjs').testPhoneOffline(db,admin);
  passed+=await require('./ui.cjs').testUI(db,admin,stock);
  require('./sheet.cjs');passed++;
- console.log(passed+' checks passed');await db.close();
+ await db.close();
+ require('node:child_process').execFileSync(process.execPath,[require.resolve('./job-card-destination.cjs')],{stdio:'inherit'});
+ console.log((passed+1)+' checks passed');
 })().catch(e=>{console.error(e);process.exit(1)});

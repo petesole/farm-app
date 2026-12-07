@@ -1,3 +1,6 @@
+import {CreditSettlement} from '@/components/jspl/CreditSettlement';
+import {StockLineTable} from '@/components/jspl/StockLineTable';
+import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {StockRecovery} from "@/components/jspl/StockWorkflowControls";
 import {stockContext,stockMutation,stockUUID,ApprovalDocument} from "@/utils/stock-workflow";
 import {StockDocumentSummary,StockButton,StockField,StockSelect,stockStyles} from "@/components/jspl/StockWorkflowControls";
@@ -10,7 +13,7 @@ import {supabase} from "../../../supabase";
 import {jsplColors} from "@/constants/jspl-design";
 
 const creditApi="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-credits";
-const stockApi="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-demo-workflow";
+const stockApi=stockV2Endpoint;
 type CreditLine={line_id:number;item_code:string;item_name:string;quantity:number;agreed_price:number;inventory_value:number|null;credited_quantity:number;credited_value:number};
 type ReturnRow={document_id:number;document_number:string;document_date:string;owner_code:string;supplier_name:string;return_reference:string;reason:string;lines:CreditLine[]};
 type Allocation={return_line_id:number;quantity:number;unit_credit_price:number};
@@ -88,8 +91,9 @@ export default function SupplierCredits(){
  </ScrollView>
  <Modal visible={window!==null} animationType="slide" onRequestClose={close}>
   <View style={styles.root}><ScrollView contentContainerStyle={styles.page}>
-   <StockV2Header title={window==="history"?"Supplier Credit Note":window==="price"?"Price-only Credit":"Record Supplier Credit"} onStock={()=>{if(!busy)close()}}/>
+   <StockV2Header title={window==="history"?"Supplier Credit Note":window==="price"?"Price-only Credit":"Record Supplier Credit"} backLabel="← Supplier Credit Notes" onStock={()=>{if(!busy)close()}}/>
    {window==="history"&&selectedCredit?<View style={styles.panel}><Text style={styles.bold}>{selectedCredit.credit_note_number} · {selectedCredit.supplier_name}</Text><Text>{display(selectedCredit.credit_note_date)} · ${value(selectedCredit.total_amount).toFixed(2)}</Text><Text>{selectedCredit.notes}</Text>{selectedCredit.price_adjustment?<Text>Linked {selectedCredit.price_adjustment.receipt_number} · {selectedCredit.price_adjustment.item_name} · ${Number(selectedCredit.price_adjustment.amount).toFixed(2)} · {selectedCredit.price_adjustment.reason}</Text>:null}{(selectedCredit.allocations||[]).map((a,i)=><Text key={i}>{a.return_number} · {a.item_name} · {a.quantity} × ${a.unit_credit_price} actual (expected ${Number(a.agreed_price).toFixed(2)}/unit; variance ${(Number(a.actual_value)-Number(a.expected_value)).toFixed(2)})</Text>)}
+    <CreditSettlement key={selectedCredit.credit_id} creditId={String(selectedCredit.credit_id)}/>
     {selectedCredit.credit_kind==="return"?<Text style={styles.bold}>Line allocations ${selectedCredit.allocations.reduce((n,a)=>n+Number(a.actual_value),0).toFixed(2)} · Actual supplier credit ${value(selectedCredit.total_amount).toFixed(2)} · Difference ${(value(selectedCredit.total_amount)-selectedCredit.allocations.reduce((n,a)=>n+Number(a.actual_value),0)).toFixed(2)}</Text>:null}</View>:null}
    {window==="return"||window==="price"?<>
     <Text style={styles.label}>Supplier: {supplier} · Owner: {owner}</Text>
@@ -100,7 +104,12 @@ export default function SupplierCredits(){
      {available.map(l=>{const left=value(l.quantity)-value(l.credited_quantity);const edit=edits[l.line_id];return <View key={l.line_id} style={styles.panel}>
       <Pressable onPress={()=>add(l)}><Text style={styles.bold}>{edit?"☑ ":"☐ "}{l.ret.document_number} · {l.item_name}</Text></Pressable>
       <Text>Outstanding {left} · Expected ${value(l.agreed_price).toFixed(2)}/unit</Text>
-      {edit?<View style={styles.row}><View style={styles.flex}><Text style={styles.label}>Quantity</Text><TextInput style={styles.input} keyboardType="decimal-pad" value={edit.qty} onChangeText={qty=>setEdits(v=>({...v,[l.line_id]:{...v[l.line_id],qty}}))}/></View><View style={styles.flex}><Text style={styles.label}>Actual credit $/unit</Text><TextInput style={styles.input} keyboardType="decimal-pad" value={edit.price} onChangeText={price=>setEdits(v=>({...v,[l.line_id]:{...v[l.line_id],price}}))}/></View><Pressable onPress={()=>setEdits(v=>{const next={...v};delete next[l.line_id];return next})}><Text style={styles.link}>Remove</Text></Pressable></View>:null}
+      {edit?<StockLineTable columns={[{label:'Quantity',width:94,grow:1},{label:'Actual credit $/unit',width:140,grow:1},{label:'',width:75}]}
+        rows={[{key:l.line_id,cells:[
+          <StockField hideLabel numeric label="Quantity" value={edit.qty} onChange={qty=>setEdits(v=>({...v,[l.line_id]:{...v[l.line_id],qty}}))}/>,
+          <StockField hideLabel numeric label="Actual credit $/unit" value={edit.price} onChange={price=>setEdits(v=>({...v,[l.line_id]:{...v[l.line_id],price}}))}/>,
+          <Pressable accessibilityRole="button" style={{minHeight:46,justifyContent:'center'}} onPress={()=>setEdits(v=>{const next={...v};delete next[l.line_id];return next})}><Text style={styles.link}>Remove</Text></Pressable>,
+        ]}]}/>:null}
      </View>})}
      <Text style={styles.bold}>Selected line credit value: ${expected.toFixed(2)}</Text><Text>Enter the actual supplier credit total below. Any difference must be explained in Notes.</Text>
     </>:null}

@@ -1,3 +1,4 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { Redirect, router } from "expo-router";
@@ -36,7 +37,9 @@ export default function MainDashboard() {
         <View style={tileStyle}><JsplDashboardButton title="Operations" description="Weekly jobs and machine-hour reports" onPress={() => router.push("/(tabs)/jobs-app")} /></View>
 
         <View style={tileStyle}><JsplDashboardButton title="Pastel" description="Fuel Report and Monthly Allocations (view only)" onPress={() => router.push("/(tabs)/pastel-dashboard")} /></View>
-        <View style={tileStyle}><JsplDashboardButton title="Stock" description="Purchase orders, receiving, issues and balances" onPress={() => router.push("/stock")} /></View>
+        <View style={tileStyle}><JsplDashboardButton title="Cashbook" description="Cash transactions and reconciliation" icon={<MaterialIcons name="account-balance-wallet" size={26} color={C.primaryDark}/>} onPress={() => router.push("/cashbook")} /></View>
+        <View style={tileStyle}><JsplDashboardButton title="Buying" description="Job Cards, orders, receiving and allocations" icon={<MaterialIcons name="shopping-cart" size={26} color={C.primaryDark}/>} onPress={() => router.push("/buying")} /></View>
+        <View style={tileStyle}><JsplDashboardButton title="Stock" description="Balances, issues, stocktakes and spray planning" icon={<MaterialIcons name="inventory-2" size={26} color={C.primaryDark}/>} onPress={() => router.push("/stock")} /></View>
         <View style={tileStyle}><JsplDashboardButton title="Labour" description="Daily labour entry and costing" onPress={() => router.push("/(tabs)/labour")} /></View>
         <View style={tileStyle}><JsplDashboardButton title="Rainfall" description="Record readings and view rainfall reports" onPress={() => router.push("/home/rainfall/rainfall_index")} /></View>
         <View style={tileStyle}><JsplDashboardButton title="Irrigation" description="Water requirements, schedules and applied irrigation" onPress={() => router.push("/(tabs)/irrigation_main_dashboard")} /></View>

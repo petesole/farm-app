@@ -1,3 +1,4 @@
+import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {stockMutation} from "@/utils/stock-workflow";
 import {parseJsplDateInput,displayJsplDate} from "@/utils/jspl-input";
 import React,{useEffect,useState} from "react";
@@ -8,7 +9,7 @@ import {ThemedText} from "@/components/themed-text";
 import {ThemedView} from "@/components/themed-view";
 import {supabase} from "../../../supabase";
 import {jsplColors} from "@/constants/jspl-design";
-const endpoint="https://azxaymxnicrsezeoxiau.supabase.co/functions/v1/stock-v2-demo-workflow";
+const endpoint=stockV2Endpoint;
 type Doc={display_no:number;document_id:number;document_date:string;delivery_note:string;delivery_note_date:string|null;supplier_name:string;invoice_number:string|null;line_count:number;locked:boolean};
 type Line={line_id:number;item_code:string;item_name:string;base_unit:string;received_quantity:number;invoiced_quantity:number;reduced_quantity:number};
 const dateLabel=(s:string|null)=>s&&/^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(8,10)+"/"+s.slice(5,7)+"/"+s.slice(0,4):"";
@@ -38,10 +39,10 @@ export default function DNoteCorrections(){
  </ScrollView>
  <Modal visible={!!selected} animationType="slide" onRequestClose={close}>
   <ThemedView style={styles.root}><ScrollView contentContainerStyle={styles.page}>
-   <StockV2Header title={"D-Note "+selected?.display_no} onStock={()=>{if(!saving)close()}}/>
+   <StockV2Header title={"D-Note "+selected?.display_no} backLabel="← D-Note Corrections" onStock={()=>{if(!saving)close()}}/>
    <ThemedText style={styles.bold}>{selected?.supplier_name} · {selected?.delivery_note}</ThemedText>
    <ThemedText>Original date {dateLabel(selected?.delivery_note_date||selected?.document_date||null)} · {selected?.line_count} lines</ThemedText>
-   {selected?.locked?<View style={styles.panel}><ThemedText style={styles.error}>Locked — GRV/invoice already linked</ThemedText><ThemedText>The original D-Note cannot be changed. Resolve subsequent quantity or price differences with a linked supplier return, credit or adjustment, preserving the original record.</ThemedText><Pressable onPress={()=>{close();router.push("/(tabs)/home/stock-v2-supplier-returns")}} style={styles.button}><ThemedText style={styles.white}>Open Supplier Returns</ThemedText></Pressable></View>:<>
+   {selected?.locked?<View style={styles.panel}><ThemedText style={styles.error}>Locked — GRV/invoice already linked</ThemedText><ThemedText>The original D-Note cannot be changed. Resolve subsequent quantity or price differences with a linked supplier return, credit or adjustment, preserving the original record.</ThemedText><Pressable onPress={()=>{close();router.push({pathname:"/stock-v2-supplier-returns",params:{returnTo:"/stock-v2-corrections"}})}} style={styles.button}><ThemedText style={styles.white}>Open Supplier Returns</ThemedText></Pressable></View>:<>
     <ThemedText style={styles.bold}>D-Note Number</ThemedText><TextInput style={styles.input} value={number} onChangeText={setNumber}/>
     <ThemedText style={styles.bold}>D-Note Date (dd/mm/yyyy)</ThemedText><TextInput style={styles.input} value={date} onChangeText={setDate} onBlur={()=>{const parsed=parseJsplDateInput(date);if(parsed)setDate(displayJsplDate(parsed));}}/>
     <ThemedText style={styles.bold}>Reason for correction</ThemedText><TextInput multiline style={styles.input} value={reason} onChangeText={setReason}/>

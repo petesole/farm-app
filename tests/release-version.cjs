@@ -63,7 +63,7 @@ const deps = {
 for (const [file, extra] of [
   ["app/login.tsx",{"@/components/themed-text":{ThemedText:"Text"},"@/components/themed-view":{ThemedView:"View"},
     "@/utils/stock-workflow":{},"@react-native-async-storage/async-storage":{}}],
-  ["app/(tabs)/main-dashboard.tsx",{"@/components/jspl/JsplDashboardButton":{JsplDashboardButton:"Button"}}],
+  ["app/(tabs)/main-dashboard.tsx",{"@/components/jspl/JsplDashboardButton":{JsplDashboardButton:"Button"},"@expo/vector-icons/MaterialIcons":{default:"Icon"}}],
 ]) {
   const screen = loadComponent(file,{...deps,...extra}).default();
   const header = descendants(screen).find(node=>node.type===JsplModuleHeader);

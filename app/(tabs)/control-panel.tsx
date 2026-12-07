@@ -24,6 +24,8 @@ export default function ControlPanel() {
      <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Vehicles" description="Add, edit, discontinue or reactivate vehicles" onPress={()=>router.push("/(tabs)/vehicle-management")}/></View>
      <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Vehicle Jobs" description="Add, edit, filter and discontinue vehicle jobs" onPress={()=>router.push("/(tabs)/vehicle-job-management")}/></View>
      <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Companies" onPress={()=>router.push("/(tabs)/companies")}/></View>
+     <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Stock Staff Access" onPress={()=>router.push({pathname:"/stock-v2-staff",params:{returnTo:"/(tabs)/control-panel"}})}/></View>
+     <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Stock Owners & Contracts" onPress={()=>router.push({pathname:"/stock-v2-setup",params:{returnTo:"/(tabs)/control-panel"}})}/></View>
      <View style={{width:250,maxWidth:"100%"}}><JsplDashboardButton title="Fields & Tracecodes" description="Existing field controls" onPress={()=>router.push("/(tabs)/fields-control")}/></View>
    </View>
  </ScrollView>;

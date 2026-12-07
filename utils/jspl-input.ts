@@ -17,7 +17,7 @@ export function displayJsplDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
-export type JsplOption = { id: string | number; label: string; active?: boolean };
+export type JsplOption = { id: string | number; label: string; active?: boolean; searchAlias?: string };
 export type JsplSelector = 'crop' | 'trace' | 'product' | 'spray-type' | 'crop-budget';
 export function filterJsplOptions(
   options: readonly JsplOption[], selector: JsplSelector, search: string,
@@ -26,6 +26,6 @@ export function filterJsplOptions(
   const prefix = search.trim().toLocaleLowerCase();
   return options.filter(o =>
     (includeInactive || selector === 'product' || selector === 'spray-type' || selector === 'crop-budget' || o.active === true) &&
-    o.label.toLocaleLowerCase().startsWith(prefix)
+    (o.label.toLocaleLowerCase().startsWith(prefix) || o.searchAlias?.toLocaleLowerCase().startsWith(prefix) === true)
   );
 }
