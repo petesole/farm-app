@@ -1,3 +1,4 @@
+import {CreditSettlement} from '@/components/jspl/CreditSettlement';
 import {StockLineTable} from '@/components/jspl/StockLineTable';
 import {stockV2Endpoint} from "@/utils/stock-v2-endpoint";
 import {StockRecovery} from "@/components/jspl/StockWorkflowControls";
@@ -92,6 +93,7 @@ export default function SupplierCredits(){
   <View style={styles.root}><ScrollView contentContainerStyle={styles.page}>
    <StockV2Header title={window==="history"?"Supplier Credit Note":window==="price"?"Price-only Credit":"Record Supplier Credit"} backLabel="← Supplier Credit Notes" onStock={()=>{if(!busy)close()}}/>
    {window==="history"&&selectedCredit?<View style={styles.panel}><Text style={styles.bold}>{selectedCredit.credit_note_number} · {selectedCredit.supplier_name}</Text><Text>{display(selectedCredit.credit_note_date)} · ${value(selectedCredit.total_amount).toFixed(2)}</Text><Text>{selectedCredit.notes}</Text>{selectedCredit.price_adjustment?<Text>Linked {selectedCredit.price_adjustment.receipt_number} · {selectedCredit.price_adjustment.item_name} · ${Number(selectedCredit.price_adjustment.amount).toFixed(2)} · {selectedCredit.price_adjustment.reason}</Text>:null}{(selectedCredit.allocations||[]).map((a,i)=><Text key={i}>{a.return_number} · {a.item_name} · {a.quantity} × ${a.unit_credit_price} actual (expected ${Number(a.agreed_price).toFixed(2)}/unit; variance ${(Number(a.actual_value)-Number(a.expected_value)).toFixed(2)})</Text>)}
+    <CreditSettlement key={selectedCredit.credit_id} creditId={String(selectedCredit.credit_id)}/>
     {selectedCredit.credit_kind==="return"?<Text style={styles.bold}>Line allocations ${selectedCredit.allocations.reduce((n,a)=>n+Number(a.actual_value),0).toFixed(2)} · Actual supplier credit ${value(selectedCredit.total_amount).toFixed(2)} · Difference ${(value(selectedCredit.total_amount)-selectedCredit.allocations.reduce((n,a)=>n+Number(a.actual_value),0)).toFixed(2)}</Text>:null}</View>:null}
    {window==="return"||window==="price"?<>
     <Text style={styles.label}>Supplier: {supplier} · Owner: {owner}</Text>

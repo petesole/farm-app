@@ -8,6 +8,7 @@ import {StockButton,StockDateField,StockField,StockRecovery,StockSelect,stockSty
 import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import {stockMutation,stockRequest} from '@/utils/stock-workflow';
 
+import {SupplierRefund} from '@/components/jspl/SupplierRefund';
 import {CashMatch,CashTargetList,type CashSave} from '@/components/jspl/CashReconciliation';
 import {getCashDesk,saveCash,todayCash,validCash,money,type CashDesk} from '@/utils/cash-reconciliation';
 import {StockReport} from '@/components/jspl/StockReport';
@@ -29,14 +30,15 @@ const blankSettlement={advance_id:'',date:'',spend:'',cash_returned:'',receipt_r
 export default function CashBook(){
   const {from,view}=useLocalSearchParams<{from?:string;view?:string}>();
   const [data,setData]=useState<{accounts:Account[];entries:Entry[];notes:QuickNote[];balances:CashBalance[];trips:Trip[];advances:Advance[];tripInvoices:TripInvoice[];counterparties:{name:string}[];expenses:{id:string;job_number:number;item_name:string;tracecode_name:string}[]}>();
-  const [tab,setTab]=useState<'entries'|'quick'|'history'|'accounts'|'trips'|'labour'|'suppliers'>('history');
+  const [tab,setTab]=useState<'entries'|'quick'|'history'|'accounts'|'trips'|'labour'|'suppliers'|'refund'>('history');
+  const [refundFrom,setRefundFrom]=useState<'suppliers'|'entries'>('suppliers');
   const [desk,setDesk]=useState<CashDesk>();
   const [panel,setPanel]=useState('');
   const [tripFilter,setTripFilter]=useState('');
   const [paymentId,setPaymentId]=useState('');
   const reconcilePayment=desk?.payments.find(p=>p.id===paymentId);
   useEffect(()=>{setTab(view==='trips'||view==='labour'||view==='suppliers'?view:'history');setPanel('');setPaymentId('');},[view,from]);
-  const backToCashBook=tab==='entries'||tab==='quick'||tab==='accounts';
+  const backToCashBook=tab==='entries'||tab==='quick'||tab==='accounts'||tab==='refund';
   const [expenseLines,setExpenseLines]=useState<{part_id:string;amount:string}[]>([]);
   const [draft,setDraft]=useState(blankEntry);
   const [quickNote,setQuickNote]=useState({date:'',description:'',account:'',amount:''});
@@ -95,9 +97,13 @@ export default function CashBook(){
     setBusy(true);setError('');setNotice('');
     try{
       const result=await saveCash(command,payload);
-      setNotice(command==='link'?result.reference+' linked. Cash balance unchanged.':result.reference+' confirmed in Cash Book.');
+      setNotice(command==='link_refund'?'Cash receipt linked to the supplier credit note.':command==='unlink_refund'?'Refund link removed.':command==='link'?result.reference+' linked. Cash balance unchanged.':result.reference+' confirmed in Cash Book.');
       await load();return true;
-    }catch(failure){setError((failure as Error).message);return false;}
+    }catch(failure){
+      setError((failure as Error).message);
+      if(command==='refund'||command==='link_refund'||command==='unlink_refund')await load();
+      return false;
+    }
     finally{setBusy(false);}
   };
   const jump=(next:typeof tab)=>{setTab(next);setPanel('');setPaymentId('');setError('');setNotice('');};
@@ -136,8 +142,8 @@ export default function CashBook(){
   }
 
   return <ScrollView key={tab} contentContainerStyle={styles.page}>
-    <StockV2Header title={tab==='quick'?'Quick Cash':tab==='entries'?(draft.kind==='receipt'?'Cash In':'Cash Out'):tab==='accounts'?'Cash Accounts':'Cash Book'} dashboard stockRoot={!backToCashBook} allowMain={!!data}
-      backLabel={backToCashBook?'← Cash Book':undefined} onStock={backToCashBook?()=>{if(!busy)jump('history');}:undefined}/>
+    <StockV2Header title={tab==='refund'?'Supplier cash refund':tab==='quick'?'Quick Cash':tab==='entries'?(draft.kind==='receipt'?'Cash In':'Cash Out'):tab==='accounts'?'Cash Accounts':'Cash Book'} dashboard stockRoot={!backToCashBook} allowMain={!!data}
+      backLabel={tab==='refund'?(refundFrom==='suppliers'?'← Supplier Invoices':'← Cash In'):backToCashBook?'← Cash Book':undefined} onStock={backToCashBook?()=>{if(!busy)jump(tab==='refund'?refundFrom:'history');}:undefined}/>
     {error?<><Text style={styles.error}>{error}</Text><StockRecovery scope="cash-book" onRecovered={()=>void load()}/></>:null}
     {notice?<Text style={styles.success}>{notice}</Text>:null}
     {!error&&(!data||!desk)&&<Text style={styles.muted}>Loading Cash Book…</Text>}
@@ -152,7 +158,7 @@ export default function CashBook(){
       <StockButton title="Cash accounts" disabled={busy} onPress={()=>jump('accounts')}/>
     </View>{reconcilePayment&&<CashMatch key={paymentId} desk={desk} accounts={accounts} busy={busy} save={post} payment={reconcilePayment} close={()=>setPaymentId('')}/>}</>}
     {tab==='accounts'&&accounts.map(record=><Text key={record.id} style={styles.text}>{record.name} · {record.currency} {record.balance}</Text>)}
-    {tab==='quick'?<View style={styles.card}>
+    {tab==='refund'?<SupplierRefund desk={desk} entries={data.entries} accounts={accounts} busy={busy} save={post} done={()=>{setTab('history');setPanel('');}}/>:tab==='quick'?<View style={styles.card}>
       <View style={styles.row}><StockSelect label="Cash account" value={quickNote.account||null} options={accountOptions} onChange={v=>setQuickNote(n=>({...n,account:String(v??'')}))}/>
         <StockDateField label="Date" value={quickNote.date} onChange={date=>setQuickNote(n=>({...n,date}))}/>
         <StockField label="Amount out" numeric value={quickNote.amount} onChange={amount=>setQuickNote(n=>({...n,amount}))}/></View>
@@ -216,6 +222,7 @@ export default function CashBook(){
     </>:tab==='suppliers'?<>
       <CashTargetList kind="supplier" desk={desk} accounts={accounts} save={post} busy={busy}/>
       <View style={styles.row}><StockButton title="Supplier payment draft" onPress={()=>setPanel(panel==='draft'?'':'draft')}/>
+        {!!desk.credits?.length&&<StockButton title="Supplier cash refund" disabled={busy} onPress={()=>{setRefundFrom('suppliers');jump('refund');}}/>}
         {creditOptions.length>0&&<StockButton title="Apply a supplier credit" onPress={()=>setPanel(panel==='credit'?'':'credit')}/>}</View>
       {panel==='draft'&&<View style={styles.card}>
         <StockSelect label="Verified supplier invoice" value={supplierPayment.grv_id}
@@ -277,6 +284,7 @@ export default function CashBook(){
             amount:labourTotal,labour_date:loadedLabourDate,sources:labourSources.map(({source_type,source_id})=>({source_type,source_id}))})}/>
       </>:null}
     </View>}</>:tab==='entries'?<>
+      {draft.kind==='receipt'&&!!desk.credits?.length&&<StockButton title="Supplier cash refund" disabled={busy} onPress={()=>{setRefundFrom('entries');jump('refund');}}/>}
       <View style={styles.card}>
         <StockSelect label="Account" value={draft.account_id} options={accountOptions}
           onChange={value=>setDraft(current=>({...current,account_id:String(value??''),destination_id:''}))}/>
@@ -306,7 +314,7 @@ export default function CashBook(){
       </View>
     </>:<CashBookHistory entries={data.entries} notes={data.notes??[]} balances={data.balances??[]} busy={busy} accountName={label}
       match={(note,entryId)=>void save('cash_book_match_note',{note_id:note.id,entry_id:entryId})}
-      payments={desk.payments} tripCash={desk.tripCash} links={desk.links} reconcile={id=>setPaymentId(id)}
+      refunds={desk.refunds??[]} unlinkRefund={(id,reason)=>post('unlink_refund',{link:id,reason})} payments={desk.payments} tripCash={desk.tripCash} links={desk.links} reconcile={id=>setPaymentId(id)}
       actions={entry=>entry.status==='draft'?<View style={styles.row}>
           <StockButton title="Confirm entry" disabled={busy} onPress={()=>decision(entry,'confirm')}/>
           <StockButton title="Void draft" disabled={busy} onPress={()=>decision(entry,'void')}/>

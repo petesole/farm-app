@@ -4,17 +4,21 @@ import {displayJsplDate,parseJsplDateInput} from '@/utils/jspl-input';
 import {StockButton,StockDateField,StockSelect,stockStyles as styles} from './StockWorkflowControls';
 
 import {StockReport} from './StockReport';
-import {CashAllocation,CashPayment,TripCash,money} from '@/utils/cash-reconciliation';
+import {CreditSettlement} from './CreditSettlement';
+import {StockField} from './StockWorkflowControls';
+import {RefundLink,CashAllocation,CashPayment,TripCash,money} from '@/utils/cash-reconciliation';
 
 export type CashEntry={id:string;entry_number:number;kind:string;currency:string;amount:string;account_id:string;destination_id?:string;entry_date:string;created_at:string;
   reference:string;narrative:string;counterparty?:string;status:'draft'|'confirmed'|'voided';reversal_of?:string;reversed:boolean;trip_cash:boolean};
 export type QuickNote={id:string;note_number:number;note_date:string;description:string;created_at:string;entry_id:string|null;matched_reference:string|null;reconciled:boolean};
 export type CashBalance={currency:string;balance:string};
 type Props={entries:CashEntry[];notes:QuickNote[];balances:CashBalance[];busy:boolean;accountName:(id:string)=>string;
+  refunds:RefundLink[];unlinkRefund:(id:string,reason:string)=>Promise<boolean>;
   tripCash:TripCash[];payments:CashPayment[];links:CashAllocation[];reconcile:(id:string)=>void;
   actions:(entry:CashEntry)=>ReactNode;match:(note:QuickNote,entryId:string)=>void};
 
-export function CashBookHistory({entries,notes,balances,busy,accountName,actions,match,payments,tripCash,links,reconcile}:Props){
+export function CashBookHistory({entries,notes,balances,busy,accountName,actions,match,payments,tripCash,links,reconcile,refunds,unlinkRefund}:Props){
+  const [creditId,setCreditId]=useState(''),[correction,setCorrection]=useState(''),[reason,setReason]=useState('');
   const [from,setFrom]=useState(''),[to,setTo]=useState('');
   const [selected,setSelected]=useState<string|null>(null),[matchId,setMatchId]=useState('');
   const start=from.trim()?parseJsplDateInput(from):null,end=to.trim()?parseJsplDateInput(to):null;
@@ -51,7 +55,7 @@ export function CashBookHistory({entries,notes,balances,busy,accountName,actions
     {invalid?<Text style={styles.error}>{start&&end&&start>end?'Date from must be on or before Date to.':'Enter a valid date or leave the filter blank.'}</Text>:null}
     {!invalid&&<StockReport compact decimals={2} measures={['in','out']} groupKey="currency" title="Cash Book transactions" rows={rows} columns={[
       {key:'date',title:'Date',value:r=>r.date,width:115},
-      {key:'reference',title:'Reference',value:r=>r.entry?.reference??('Quick Cash note '+r.note!.note_number),onPress:r=>{setSelected(r.key);setMatchId('');},exportValue:true,width:155},
+      {key:'reference',title:'Reference',value:r=>r.entry?.reference??('Quick Cash note '+r.note!.note_number),onPress:r=>{setSelected(r.key);setMatchId('');setCorrection('');setReason('');setCreditId('');},exportValue:true,width:155},
       {key:'account',title:'Cash account',value:r=>r.entry?accountName(r.entry.account_id):'',width:155},
       {key:'party',title:'Payer / payee',value:r=>r.entry?.counterparty??'',width:150},
       {key:'description',title:'Description',value:r=>r.entry?.narrative??r.note?.description,width:245},
@@ -65,6 +69,15 @@ export function CashBookHistory({entries,notes,balances,busy,accountName,actions
         {entry.destination_id&&<Text>Destination · {accountName(entry.destination_id)}</Text>}
         {tripCash.filter(t=>t.entry===entry.id).map(t=><Text key={t.trip+'/'+t.po}>TL-{t.trip_number} · {t.po} · {t.supplier} · {t.currency} {money(t.amount)} paid</Text>)}
         {links.filter(a=>a.entry_id===entry.id).map(a=><Text key={a.id}>{a.description}{a.expense_payee?' · '+a.expense_payee:''} · {entry.currency} {money(a.amount)}{a.reversed?' · Reversed':''}</Text>)}
+        {refunds.filter(r=>r.entry_id===(entry.reversal_of??entry.id)).map(r=><View key={r.id} style={styles.card}>
+          <StockButton title={'Credit note '+r.credit_note_number} onPress={()=>setCreditId(creditId===r.credit_id?'':r.credit_id)}/>
+          <Text>{r.supplier_name} · {entry.currency} {money(r.amount)} · {r.status}{r.removal_reason?' · '+r.removal_reason:''}</Text>
+          {creditId===r.credit_id&&<CreditSettlement key={r.id+'/'+r.status} creditId={creditId}/>}
+          {r.status==='Linked'&&(correction===r.id?<><Text>The Cash In receipt stays recorded. Removing this link restores the amount to the credit note.</Text><StockField label="Reason for removing link" value={reason} onChange={setReason}/>
+            <View style={styles.row}><StockButton title="Confirm removal" disabled={busy||!reason.trim()} onPress={()=>void unlinkRefund(r.id,reason.trim()).then(ok=>{if(ok){setCorrection('');setCreditId('');}})}/>
+            <StockButton title="Cancel" disabled={busy} onPress={()=>setCorrection('')}/></View></>:
+            <StockButton title="Remove credit link" disabled={busy} onPress={()=>{setCorrection(r.id);setReason('');}}/>)}
+        </View>)}
         {payment&&payment.remaining>0&&<StockButton title={'Apply existing payment · '+entry.currency+' '+money(payment.remaining)} disabled={busy} onPress={()=>reconcile(entry.id)}/>}
         {!tripCash.some(t=>t.entry===entry.id)&&actions(entry)}</>}
       {note&&(note.reconciled?<Text>Matched to {note.matched_reference}</Text>:<>

@@ -7,9 +7,11 @@ export type CashTarget = {requisitions?:string[];kind:'labour'|'invoice'|'stock_
   total:number; remaining:number; history:{date:string;reference:string;amount:number}[]};
 export type CashAllocation = {id:string;entry_id:string;description:string;expense_payee:string|null;reference:string|null;amount:number;reversed:boolean};
 export type TripCash = {trip:string;entry:string;po:string;trip_number:number;supplier:string;reference:string;currency:string;amount:number;remaining:number};
-export type CashDesk = {tripCash:TripCash[];payments:CashPayment[];targets:CashTarget[];links:CashAllocation[]};
+export type RefundCredit={credit_id:string;supplier_name:string;owner_code:string;credit_note_number:string;credit_note_date:string;remaining:number;currency:string|null};
+export type RefundLink={id:string;entry_id:string;credit_id:string;credit_note_number:string;owner_code:string;supplier_name:string;amount:number;status:'Linked'|'Reversed'|'Unlinked';removal_reason:string|null};
+export type CashDesk = {credits?:RefundCredit[];refunds?:RefundLink[];tripCash:TripCash[];payments:CashPayment[];targets:CashTarget[];links:CashAllocation[]};
 export type CashAccount = {id:string;name:string;currency:string;active:boolean};
-export type CashCommand = 'quick'|'post'|'link'|'pay';
+export type CashCommand = 'quick'|'post'|'link'|'pay'|'refund'|'link_refund'|'unlink_refund';
 type Payload = Record<string,unknown>;
 
 async function request(command:string,payload:Payload,operation:string|null){
