@@ -16,6 +16,18 @@ type PresaleSize={size_code:string;contracted:number;price:number;allocated:numb
 type Presale={presale_id:string;reference:string;contract_date:string;customer_id:number;customer_name:string;tracecode_id:number;trace_name:string;status:string;lines:PresaleSize[]};
 type FieldV2={tracecode_id:number;tracecode_name:string;hectares:number;raw_kg:number;waste_kg:number;size_code:string;size_name:string;sort_order:number;processed_pockets:number;processed_kg:number;stock_pockets:number;stock_kg:number;sold_pockets:number;sold_kg:number;sold_value:number};
 type TransactionRow={entry_type:string;entry_id:string;entry_date:string;reference:string;customer_id:number;market_name:string;signed_amount:number;notes?:string|null};
+type DispatchWeight = {
+  dispatch_id: string;
+  sale_id: string | null;
+  customer_id: number;
+  market_name: string;
+  reference: string;
+  entry_date: string;
+  pocket_kg: number | null;
+  wb_kg: number | null;
+  difference_kg: number | null;
+  presale_collection: boolean;
+};
 type PendingMarketDNote={dispatch_id:string;customer_id:number;market_name:string;dnote_number:string;dnote_date:string;pockets:number};
 type SeasonStockBalance = { season_id: number; season_name: string; size_code: string; pockets: number };
 type Correctable = Dispatch & {source:"normal"|"presale"|"divert";presale_id:string|null;prices:Record<string,number>};
@@ -57,6 +69,7 @@ export default function PotatoMarket() {
   const [correctionMode,setCorrectionMode]=useState(false);
   const [correctionReason,setCorrectionReason]=useState("");
   const [reportV2,setReportV2]=useState<FieldV2[]>([]);
+  const [dispatchWeights, setDispatchWeights] = useState<DispatchWeight[]>([]);
   const [transactionRows,setTransactionRows]=useState<TransactionRow[]>([]);
   const [selectedTransactionMarket,setSelectedTransactionMarket]=useState<number|null>(null);
   const [pendingMarketDNotes,setPendingMarketDNotes]=useState<PendingMarketDNote[]>([]);
@@ -81,7 +94,7 @@ export default function PotatoMarket() {
   const [paymentReason, setPaymentReason] = useState("");
 
   async function load() {
-    const { data, error: loadError } = await supabase.rpc("potato_market_statement_context");
+    const { data, error: loadError } = await supabase.rpc("potato_market_statement_with_weights");
     if (loadError) throw loadError;
     setDispatches(data.dispatches || []);
     // Use the existing Weighbridge customer list as agreed for Market.
@@ -91,6 +104,7 @@ export default function PotatoMarket() {
     setLatestAllocated(data.latest_allocated || null);
     setReportV2(data.field_report_v2 || []);
     setTransactionRows(data.transaction_rows || []);
+    setDispatchWeights(data.dispatch_weights || []);
     setPendingMarketDNotes(data.pending_market_dnotes || []);
     setPendingSizes(data.pending_stock_by_size || []);
     setSeasonStockBalances(data.season_stock_balances || []);
@@ -124,28 +138,40 @@ export default function PotatoMarket() {
     ...transactionRows.filter(r=>Number(r.customer_id)>0 &&
        (r.entry_type==="normal_sale"||r.entry_type==="presale_reserve"))
        .map(r=>[Number(r.customer_id),{id:Number(r.customer_id),name:r.market_name}] as const),
-    ...pendingMarketDNotes.filter(d=>Number(d.customer_id)>0)
+    ...dispatchWeights.filter(d=>Number(d.customer_id)>0)
        .map(d=>[Number(d.customer_id),{id:Number(d.customer_id),name:d.market_name}] as const)
   ]) .values()].sort((a,b)=>a.name.localeCompare(b.name));
   const presaleCustomers=[...new Map(presales.map(p=>[p.customer_id,{id:p.customer_id,name:p.customer_name}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const presaleReportContracts=presales.filter(p=>p.customer_id===presaleReportCustomer).sort((a,b)=>a.reference.localeCompare(b.reference));
   const selectedPresaleReport=presales.find(p=>p.presale_id===presaleReportContract);
-  const selectedMarketTransactions=transactionRows
-    .filter(r=>Number(r.customer_id)===selectedTransactionMarket)
-    .sort((a,b)=>String(a.entry_date).localeCompare(String(b.entry_date)) ||
-      (a.entry_type==="payment"?1:0)-(b.entry_type==="payment"?1:0) ||
+  const weightsBySale = new Map(dispatchWeights.filter(d => d.sale_id).map(d => [d.sale_id, d]));
+  const selectedMarketTransactions = [
+    ...transactionRows.filter(r => Number(r.customer_id) === selectedTransactionMarket)
+      .map(r => ({...r, weights: r.entry_type === "normal_sale" ? weightsBySale.get(r.entry_id) : undefined})),
+    ...dispatchWeights.filter(d => Number(d.customer_id) === selectedTransactionMarket && !d.sale_id)
+      .map(d => ({
+        entry_type: d.presale_collection ? "presale_collection" : "unpriced_dispatch",
+        entry_id: d.dispatch_id, entry_date: d.entry_date, reference: d.reference,
+        customer_id: d.customer_id, market_name: d.market_name, signed_amount: 0, notes: null,
+        weights: d,
+      })),
+  ].sort((a,b) => String(a.entry_date).localeCompare(String(b.entry_date)) ||
+      (a.entry_type === "payment" ? 1 : 0) - (b.entry_type === "payment" ? 1 : 0) ||
       String(a.entry_id).localeCompare(String(b.entry_id)));
-  let marketRunningBalance=0;
-  const marketLedgerRows=selectedMarketTransactions.map(r=>{
-    marketRunningBalance+=Number(r.signed_amount)||0;
-    return {...r,balance:marketRunningBalance};
+  let marketRunningBalance = 0;
+  const marketLedgerRows = selectedMarketTransactions.map(r => {
+    marketRunningBalance += Number(r.signed_amount) || 0;
+    return {...r, balance: marketRunningBalance};
   });
-  const marketSaleTotal=selectedMarketTransactions
-    .filter(r=>r.entry_type!=="payment").reduce((total,r)=>total+Number(r.signed_amount||0),0);
-  const marketPaymentTotal=selectedMarketTransactions
-    .filter(r=>r.entry_type==="payment").reduce((total,r)=>total-Number(r.signed_amount||0),0);
-  const selectedPendingDNotes=pendingMarketDNotes.filter(d=>Number(d.customer_id)===selectedTransactionMarket)
-    .sort((a,b)=>String(a.dnote_date).localeCompare(String(b.dnote_date))||a.dnote_number.localeCompare(b.dnote_number));
+  const marketSaleTotal = selectedMarketTransactions
+    .filter(r => r.entry_type !== "payment").reduce((total,r) => total + Number(r.signed_amount || 0), 0);
+  const marketPaymentTotal = selectedMarketTransactions
+    .filter(r => r.entry_type === "payment").reduce((total,r) => total - Number(r.signed_amount || 0), 0);
+  const weightColumns = [
+    {key: "pocket_kg", label: "Pocket Weight (kg)"},
+    {key: "wb_kg", label: "WB Weight (kg)"},
+    {key: "difference_kg", label: "Diff (kg)"},
+  ] as const;
   const reportFields=[...new Map(reportV2.filter(r=>Number(r.raw_kg)>0||Number(r.processed_pockets)>0||Number(r.sold_pockets)>0).map(r=>[r.tracecode_id,{id:r.tracecode_id,name:r.tracecode_name}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const selectedRows=reportV2.filter(r=>r.tracecode_id===selectedReportField).sort((a,b)=>sizes.findIndex(([code])=>code===a.size_code)-sizes.findIndex(([code])=>code===b.size_code));
   const reportHa=Number(selectedRows[0]?.hectares||0);
@@ -416,38 +442,33 @@ export default function PotatoMarket() {
         <Text style={{fontWeight:"700",fontSize:17,marginTop:12,marginBottom:6}}>
           {transactionMarkets.find(m=>m.id===selectedTransactionMarket)?.name}
         </Text>
-        {!!selectedPendingDNotes.length&&<Text style={{color:C.danger,marginBottom:8}}>
-          {selectedPendingDNotes.length} dispatched D-Note(s) still awaiting stock allocation and prices.
-          They are not included in the monetary balance.
-        </Text>}
         <ScrollView horizontal>
           <View>
             <View style={{flexDirection:"row",backgroundColor:"#e7eee9",borderBottomWidth:1,borderColor:C.border}}>
               <ReportCell bold width={115} value="Date"/>
               <ReportCell bold width={200} value="Reference / Transaction"/>
+              {weightColumns.map(c => <ReportCell key={c.key} bold width={145} value={c.label}/>)}
               <ReportCell bold width={145} value="Stock Out / Sales"/>
               <ReportCell bold width={145} value="Payments In"/>
               <ReportCell bold width={145} value="Balance"/>
             </View>
-            {selectedPendingDNotes.map(d=><View key={d.dispatch_id} style={{flexDirection:"row",borderBottomWidth:1,borderColor:C.border}}>
-              <ReportCell width={115} value={showDate(d.dnote_date)}/>
-              <ReportCell width={200} value={"D-Note "+d.dnote_number+" (unpriced)"}/>
-              <ReportCell width={145} value="Awaiting price"/>
-              <ReportCell width={145} value=""/>
-              <ReportCell width={145} value="—"/>
-            </View>)}
             {marketLedgerRows.map(r=><View key={r.entry_type+":"+r.entry_id}
               style={{borderBottomWidth:1,borderColor:C.border}}>
               <View style={{flexDirection:"row"}}>
                 <ReportCell width={115} value={showDate(r.entry_date)}/>
                 <ReportCell width={200} value={
                   r.entry_type==="normal_sale"?"D-Note "+r.reference:
+                  r.entry_type==="unpriced_dispatch"?"D-Note "+r.reference+" (unpriced)":
+                  r.entry_type==="presale_collection"?"D-Note "+r.reference+" (pre-sale collection)":
                   r.entry_type==="presale_reserve"?"Pre-sale "+r.reference:
                   r.entry_type==="presale_divert"?"Pre-sale adjustment "+r.reference:
                   r.entry_type==="payment"?"Payment "+(r.reference==="Payment"?"":r.reference):
                   r.reference
                 }/>
-                <ReportCell width={145} value={r.entry_type==="payment"?"":"$"+money(r.signed_amount)}/>
+                {weightColumns.map(c => <ReportCell key={c.key} width={145}
+                  value={r.weights?.[c.key] == null ? "" : num(r.weights[c.key]!)}/>)}
+                <ReportCell width={145} value={r.entry_type==="payment" || r.entry_type==="unpriced_dispatch" ||
+                  r.entry_type==="presale_collection" ? "" : "$"+money(r.signed_amount)}/>
                 <ReportCell width={145} value={r.entry_type==="payment"?"$"+money(-Number(r.signed_amount)):""}/>
                 <ReportCell width={145} value={"$"+money(r.balance)}/>
               </View>
@@ -458,6 +479,8 @@ export default function PotatoMarket() {
             <View style={{flexDirection:"row",backgroundColor:"#e7eee9",borderTopWidth:1,borderColor:C.border}}>
               <ReportCell bold width={115} value=""/>
               <ReportCell bold width={200} value="TOTAL"/>
+              {weightColumns.map(c => <ReportCell key={c.key} bold width={145}
+                value={num(marketLedgerRows.reduce((total, r) => total + Number(r.weights?.[c.key] ?? 0), 0))}/>)}
               <ReportCell bold width={145} value={"$"+money(marketSaleTotal)}/>
               <ReportCell bold width={145} value={"$"+money(marketPaymentTotal)}/>
               <ReportCell bold width={145} value={"$"+money(marketSaleTotal-marketPaymentTotal)}/>
