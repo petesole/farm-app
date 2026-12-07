@@ -33,7 +33,7 @@ export function DirectEditor({desk,rows,save,busy}:{desk:Desk;rows:BuyingLine[];
 }
 
 export function IssueEditor({desk,first,save,busy}:{desk:Desk;first:BuyingLine;save:Action;busy:boolean}){
- const lines=desk.bos.filter(r=>r.supplier===first.supplier&&r.owner===first.owner&&r.origin===first.origin&&!!r.finance_aid===!!first.finance_aid&&r.status==='approved'&&r.available>0);
+ const lines=desk.bos.filter(r=>r.line?.kind!=='diesel'&&r.supplier===first.supplier&&r.owner===first.owner&&r.origin===first.origin&&!!r.finance_aid===!!first.finance_aid&&r.status==='approved'&&r.available>0);
  const financedInputs=first.finance_aid&&first.origin==='direct';
  const [merchant,setMerchant]=useState(first.supplier??'');
  const [quantities,setQuantities]=useState<Record<string,string>>({});
@@ -42,7 +42,7 @@ export function IssueEditor({desk,first,save,busy}:{desk:Desk;first:BuyingLine;s
  const key=(r:BuyingLine)=>r.id+'/'+r.position;
  const selected=lines.filter(r=>key(r) in quantities);
  const common=(xs:string[])=>xs.map(id=>({id,label:id}));
- const valid=(!financedInputs||!!merchant)&&selected.length>0&&selected.every(r=>(!r.finance_aid||!!r.requisition_no)&&Number(quantities[key(r)])>0&&Number(quantities[key(r)])<=r.available)&&parseJsplDateInput(date)&&basis&&terms.trim()&&(method==='Direct purchase'||(trip&&!selected.some(r=>r.line.kind==='repair')));
+ const valid=(!financedInputs||!!merchant)&&selected.length>0&&selected.every(r=>(!r.finance_aid||!!r.requisition_no)&&Number(quantities[key(r)])>0&&Number(quantities[key(r)])<=r.available)&&parseJsplDateInput(date)&&basis&&terms.trim()&&(method==='Direct purchase'||(trip&&!selected.some(r=>r.line?.kind==='repair')));
  return <><Text style={S.title}>{first.supplier} · {orderCompany(first.owner)}</Text>
  <StockLineTable columns={[{label:'Order',width:76},{label:'BO / Job Card',width:155},{label:'Asset / trace',width:165},{label:'Item',width:240,grow:1},{label:'Available',width:92},{label:'Unit price',width:105},{label:'Qty on PO',width:138}]} rows={lines.map(r=>{const id=key(r),checked=id in quantities;return {key:id,cells:[
   <Pressable accessibilityRole="checkbox" accessibilityLabel={'Order '+r.item} accessibilityState={{checked}} onPress={()=>setQuantities(old=>{const next={...old};if(checked)delete next[id];else next[id]=String(r.available);return next;})}><Text style={S.title}>{checked?'☑':'☐'}</Text></Pressable>,

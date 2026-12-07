@@ -1,3 +1,5 @@
+import {withDieselOrders} from './diesel-buying';
+import type {DieselData,DieselLedger} from './diesel-buying';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {supabase} from '@/supabase';
 import {stockUUID} from '@/utils/stock-workflow';
@@ -15,7 +17,7 @@ export function orderCompanyOptions(owners:Option[]){
 export type BuyingLine = BoFunding & {issued:boolean;awaiting_receipt:number;id:string;number:number;origin:'job'|'direct';status:string;version:number;owner:string;supplier:string|null;
   position:number;line:{item_code:string;kind?:string};item:string;destination:string;job_number:number|null;authorised:number;price:number|null;available:number;cancelled:number;date:string;reason:string|null};
 export type PurchaseLine = BoFunding & {id:number;po:number;reference:string;supplier:string;owner:string;status:string;terms:string;date:string;
-  quantity:number;price:number;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
+  quantity:number;price:number|null;received:number;item:string;job_number:number|null;destination:string|null;kind:string|null;
   released:number;bo_id:string|null;bo_number:number|null;trip_id:string|null;trip_number:number|null;to_collect:number;collected:number;paid:number};
 export type Repair = {id:number;key:string;job_number:number;item:string;destination:string;ref:string;supplier:string|null;
   sent:string|null;closed:string|null;declined:string|null;quote:string|null;ready:boolean;trip:string|null;stage:string};
@@ -30,7 +32,7 @@ export function stockHint(rows:StockHint[],code:string|undefined,owner:string|nu
  return matches.flatMap(r=>[...(r.free>0?[r.owner+' · '+r.free+' available in stock']:[]),...r.held.map(h=>r.owner+' · '+h.quantity+' reserved for '+h.destination+' (JC-'+h.job+')')]).join(' / ');
 }
 export type StockMove={id:string;from_job:number;source:string;to_job:number;target:string;item:string;quantity:number;status:string;reason:string|null};
-export type Desk = {stock_note_requisitions?:Record<string,string[]>;access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
+export type Desk = {diesel?:DieselData;stock_note_requisitions?:Record<string,string[]>;access:{is_admin:boolean;is_stock:boolean;is_buyer:boolean;can_main:boolean};bos:BuyingLine[];pos:PurchaseLine[];
   trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[];moves:StockMove[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
@@ -38,7 +40,8 @@ async function rpc(command:string,payload:Record<string,unknown>={},operation?:s
   if(error) throw Object.assign(new Error(error.message),{code:error.code});
   return data;
 }
-export const getBuyingDesk=():Promise<Desk>=>rpc('snapshot');
+export const getBuyingDesk=async():Promise<Desk>=>withDieselOrders(await rpc('snapshot'));
+export const getDieselLedger=():Promise<DieselLedger>=>rpc('diesel_ledger');
 const pendingSaves=new Map<string,Promise<any>>();
 export async function buyingChange(command:string,payload:Record<string,unknown>){
   const {data:{session}}=await supabase.auth.getSession();
