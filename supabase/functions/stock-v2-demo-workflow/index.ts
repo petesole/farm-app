@@ -116,6 +116,12 @@ Deno.serve(async(req)=>{
     order by l.tracecode_name,l.activity_name,l.source_type,l.source_id`;
    return reply({rows});
   }
+  if(req.method==="GET"&&new URL(req.url).searchParams.has("trip_advance_accounts")){
+   if(!access.can_main)return reply({error:"Cash Book Admin access required"},403);
+   const accounts=await db`select id,name||' · '||currency as label,opening_date::text
+     from cash_book.account where active order by name,currency`;
+   return reply({accounts});
+  }
   if(req.method==="GET"&&new URL(req.url).searchParams.has("cash_book")){
    if(!access.can_main)return reply({error:"Cash Book access required"},403);
    const [accounts,entries,trips,advances,tripInvoices,counterparties]=await Promise.all([
@@ -975,7 +981,7 @@ left join lateral (
    return reply({success:true,result});
   }
   if(body?.action==="cash_book_quick_cash_out")return reply({error:"Refresh Cash Book to enter a Quick Cash note."},409);
-  if(["cash_book_account","cash_book_draft","cash_book_decision","cash_book_trip_advance","cash_book_trip_settle","cash_book_labour_draft","cash_book_quick_note","cash_book_match_note","cash_book_supplier_draft","cash_book_apply_supplier_credit","cash_book_add_counterparty"].includes(body?.action)){
+  if(["cash_book_account","cash_book_draft","cash_book_decision","cash_book_trip_advance","buying_trip_with_advance","cash_book_trip_settle","cash_book_labour_draft","cash_book_quick_note","cash_book_match_note","cash_book_supplier_draft","cash_book_apply_supplier_credit","cash_book_add_counterparty"].includes(body?.action)){
    if(!access.can_main)return reply({error:"Cash Book access required"},403);
    const p=body.payload??{};
    const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -1035,10 +1041,22 @@ left join lateral (
      await tx`insert into cash_book.supplier_payment(entry_id,grv_id) values(${payment.id}::uuid,${invoice}::bigint)`;
      return payment;
     }
-    if(body.action==="cash_book_trip_advance"){
-     const trip=clean(p.trip_id),account=clean(p.account_id),date=clean(p.entry_date),value=clean(p.amount);
-     if(!uuid.test(trip)||!uuid.test(account)||!iso.test(date)||!amount.test(value)||Number(value)<=0)
+    if(body.action==="cash_book_trip_advance"||body.action==="buying_trip_with_advance"){
+     const creatingTrip=body.action==="buying_trip_with_advance";
+     const funds=creatingTrip?p.advance:p;
+     const account=clean(funds?.account_id),date=clean(funds?.entry_date),value=clean(funds?.amount);
+     if(!uuid.test(account)||!iso.test(date)||!amount.test(value)||Number(value)<=0)
       throw Error("Select a Town Trip and enter a valid advance amount and date.");
+     let trip=clean(p.trip_id),created;
+     if(creatingTrip){
+      if(!uuid.test(clean(p.driver))||!iso.test(clean(p.date)))throw Error("Select a driver and trip date.");
+      await tx`select set_config('request.jwt.claim.sub',${user.id},true),
+        set_config('request.jwt.claims',${tx.json({sub:user.id,role:'authenticated'})}::jsonb::text,true)`;
+      const [row]=await tx`select public.jspl_buying_desk('new_trip',${tx.json(p)}::jsonb,${body.operation_id}::uuid) as trip`;
+      created=row.trip;
+      trip=created.id;
+     }
+     if(!uuid.test(trip))throw Error("Select a Town Trip.");
      const [advance]=await tx`insert into cash_book.entry(id,kind,currency,account_id,amount,entry_date,value_date,
        reference,narrative,counterparty,status,created_by,decided_by,decided_at)
       select ${body.operation_id}::uuid,'payment',a.currency,a.id,${value}::numeric,${date}::date,${date}::date,
@@ -1051,7 +1069,7 @@ left join lateral (
      if(!advance)throw Error("Choose an open account and a trip without an advance on that account.");
      await tx`insert into cash_book.trip_advance(id,trip_id,account_id,amount)
        values(${advance.id}::uuid,${trip}::uuid,${account}::uuid,${value}::numeric)`;
-     return advance;
+     return creatingTrip?{...created,advance_id:advance.id,entry_number:advance.entry_number}:advance;
     }
     if(body.action==="cash_book_trip_settle"){
      const id=clean(p.advance_id),spend=clean(p.spend),returned=clean(p.cash_returned),date=clean(p.entry_date),reference=clean(p.receipt_reference);

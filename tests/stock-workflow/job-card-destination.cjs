@@ -65,6 +65,7 @@ async function main(){
    }
   }
   console.log('PASS General traces, irrigation traces and individual pumps use their exact destination');
+  await require('./trip-create-advance.cjs')(db,admin,buyer,approve,buy);
   console.log('PASS destination matching, pending PO lock, partial approval, stale edits, Stores read-only, PO detail, fully approved reorder and individual samples');
  }finally{await db.close()}
 }

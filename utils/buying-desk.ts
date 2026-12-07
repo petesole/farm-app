@@ -2,7 +2,7 @@ import {withDieselOrders} from './diesel-buying';
 import type {DieselData,DieselLedger} from './diesel-buying';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {supabase} from '@/supabase';
-import {stockUUID} from '@/utils/stock-workflow';
+import {stockRequest,stockUUID} from '@/utils/stock-workflow';
 
 export type Option = {id:string;label:string};
 export type BoFunding={finance_aid:boolean;requisition_no:string|null};
@@ -36,6 +36,10 @@ export type Desk = {stock_order_codes?:string[];diesel?:DieselData;stock_note_re
   trips:TownTrip[];repairs:Repair[];drivers:Option[];suppliers:Option[];owners:Option[];contracts:Option[];items:Option[];availability:StockHint[];job_notes:JobNote[];moves:StockMove[]};
 
 async function rpc(command:string,payload:Record<string,unknown>={},operation?:string){
+  if(command==='new_trip'&&payload.advance){
+    const response=await stockRequest('',{action:'buying_trip_with_advance',payload,operation_id:operation});
+    return response.result;
+  }
   const {data,error}=await supabase.rpc(command==='cash_trip_return'?'cash_book_trip':'jspl_buying_desk',{p_command:command==='cash_trip_return'?'return':command,p_payload:payload,p_operation:operation??null});
   if(error) throw Object.assign(new Error(error.message),{code:error.code});
   return data;
@@ -57,7 +61,8 @@ export async function buyingChange(command:string,payload:Record<string,unknown>
       await AsyncStorage.removeItem(key);
       return result;
     }catch(error){
-      if((error as {code?:string}).code) await AsyncStorage.removeItem(key);
+      const rejected=error as {code?:string;confirmed?:boolean};
+      if(rejected.code||rejected.confirmed) await AsyncStorage.removeItem(key);
       throw error;
     }
   })();

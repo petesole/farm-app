@@ -46,6 +46,7 @@ async function check(browser, role) {
   try {
     await context.route('**/*',route=>route.abort());
     await displayFixture(context,role,lookups=>{
+      lookups.trip_advance_accounts={accounts:[{id:'usd',label:'Farm cash · USD',opening_date:'2026-01-01'}]};
       lookups.outstanding_dnotes={rows:[{delivery_note:'DN-stock-A',supplier_name:'Supplier A',item_name:'Bearing A',quantity:3,owner_code:'JS',document_date:'2026-12-06'}]};
     });
     const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
@@ -54,7 +55,7 @@ async function check(browser, role) {
     const desk = {access,bos:samples,pos:samples.map((s,i)=>({...s,id:i+1,reference:'PO-'+(i+1),po:i+1,status:'approved',quantity:2,received:0,released:0})),trips:[],
       repairs:samples.map((s,i)=>({...s,id:i+1,ref:'REP-'+(i+1),stage:'At supplier'})),
       job_notes:samples.map((s,i)=>({...s,receipt:s.id,line:i+1,note:i?'DN-job-B':'DN-job-A',available:2})),
-      drivers:[],items:[],owners:[{id:'JS',label:'JS'},{id:'AO',label:'Agri Orange'}],suppliers:[],contracts:[],availability:[],moves:[]};
+      drivers:[{id:'driver',label:'Farm driver'}],items:[],owners:[{id:'JS',label:'JS'},{id:'AO',label:'Agri Orange'}],suppliers:[],contracts:[],availability:[],moves:[]};
     const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
       description:s.item,card_type:'Irrigation',category_name:'Bearings'}));
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
@@ -89,6 +90,32 @@ async function check(browser, role) {
     async function pick(name,option){
       await field(name).fill(option);
       await page.getByRole('button',{name:option,exact:true}).click();
+    }
+    if(role==='admin'){
+      await page.goto(process.env.BUYING_TEST_URL+'/buying?view=Town%20Trips');
+      await page.getByRole('button',{name:'New town trip',exact:true}).click();
+      await pick('Driver','Farm driver');
+      assert(await page.getByRole('button',{name:'Create town trip',exact:true}).isEnabled());
+      await page.getByLabel('Issue cash to driver',{exact:true}).click();
+      const funded=page.getByRole('button',{name:'Create trip and issue cash',exact:true});
+      assert(await funded.isDisabled());
+      await pick('Cash account','Farm cash · USD');
+      await field('Advance amount').fill('15.55');
+      assert(await funded.isEnabled());
+      const posted=page.waitForRequest(req=>req.method()==='POST'&&req.postData()?.includes('buying_trip_with_advance'));
+      await page.route('**/functions/v1/*',route=>{
+        if(route.request().method()==='POST'&&route.request().postDataJSON()?.action==='buying_trip_with_advance')
+          return route.fulfill({headers,json:{success:true,result:{id:'trip',number:1}}});
+        return route.fallback();
+      });
+      await funded.click();
+      const body=(await posted).postDataJSON();
+      assert.equal(body.payload.driver,'driver');
+      assert.deepEqual(body.payload.advance,{account_id:'usd',amount:'15.55',entry_date:body.payload.advance.entry_date});
+      assert.match(body.payload.advance.entry_date,/^\d{4}-\d{2}-\d{2}$/);
+      await page.getByText('Town trip created and cash advance recorded.',{exact:true}).waitFor();
+      await page.getByRole('tab',{name:'Direct Orders',exact:true}).click();
+      await page.getByRole('button',{name:'New Direct Order',exact:true}).click();
     }
     await pick('Order for','HS');
     await pick('Order funding','Finance Aid growing account');
