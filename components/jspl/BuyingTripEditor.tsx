@@ -1,16 +1,56 @@
 import {useEffect,useState} from 'react';
-import {Text,View} from 'react-native';
+import {Switch,Text,View} from 'react-native';
 import {StockButton as Button,StockField as Field,StockDateField,StockSelect as Select,stockStyles as S} from './StockWorkflowControls';
 import {StockLineTable} from './StockLineTable';
 import {Desk,TownTrip} from '@/utils/buying-desk';
 import {Action,today} from './BuyingOrderEditor';
 import {parseJsplDateInput,displayJsplDate} from '@/utils/jspl-input';
 import {supabase} from '@/supabase';
-import {CashPayment,money,todayCash} from '@/utils/cash-reconciliation';
+import {CashPayment,money,todayCash,validCash} from '@/utils/cash-reconciliation';
+import {stockRequest} from '@/utils/stock-workflow';
 type TripFunds={accounts:{id:string;label:string}[];advances:{id:string;label:string;amount:number;currency:string}[];payments:CashPayment[]};
 export function NewTownTrip({desk,save,busy}:{desk:Desk;save:Action;busy:boolean}){
  const [date,setDate]=useState(today),[driver,setDriver]=useState('');
- return <><View style={S.row}><StockDateField label="Trip date" value={date} onChange={setDate}/><Select label="Driver" options={desk.drivers} value={driver} onChange={v=>setDriver(String(v??''))}/></View><Button title="Create town trip" disabled={busy||!driver||!parseJsplDateInput(date)} onPress={()=>void save('new_trip',{driver,date:parseJsplDateInput(date)},'Town trip created.')}/></>;
+ const [issueCash,setIssueCash]=useState(false),[account,setAccount]=useState(''),[amount,setAmount]=useState('');
+ const [issueDate,setIssueDate]=useState(todayCash);
+ const [accounts,setAccounts]=useState<{id:string;label:string;opening_date:string}[]>([]);
+ const [loadError,setLoadError]=useState(''),[loading,setLoading]=useState(false),[attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+   if(!issueCash)return;
+   let active=true;
+   setLoading(true);setLoadError('');
+   stockRequest('?trip_advance_accounts=1').then(data=>{
+     if(active)setAccounts(data.accounts);
+   }).catch((error:Error)=>{if(active)setLoadError(error.message);})
+     .finally(()=>{if(active)setLoading(false);});
+   return ()=>{active=false;};
+ },[issueCash,attempt]);
+ const tripDate=parseJsplDateInput(date),cashDate=parseJsplDateInput(issueDate);
+ const source=accounts.find(option=>option.id===account);
+ const beforeOpening=!!(source&&cashDate&&cashDate<source.opening_date);
+ const ready=driver&&tripDate&&(!issueCash||(!loading&&!loadError&&source&&validCash(amount)&&cashDate&&!beforeOpening));
+ function create(){
+   if(!ready||busy)return;
+   const advance=issueCash?{account_id:account,amount:amount.trim(),entry_date:cashDate}:undefined;
+   void save('new_trip',{driver,date:tripDate,...(advance?{advance}:{})},
+     issueCash?'Town trip created and cash advance recorded.':'Town trip created.');
+ }
+ return <>
+   <View style={S.row}><StockDateField label="Trip date" value={date} onChange={setDate}/>
+     <Select label="Driver" options={desk.drivers} value={driver} onChange={v=>setDriver(String(v??''))}/></View>
+   <View style={S.row}><Switch accessibilityLabel="Issue cash to driver" disabled={busy} value={issueCash} onValueChange={setIssueCash}/>
+     <Text style={S.text}>Issue cash to driver</Text></View>
+   {issueCash&&<>
+     {loading?<Text>Loading cash accounts…</Text>:loadError?<View><Text style={S.error}>{loadError}</Text>
+       <Button title="Retry cash accounts" onPress={()=>setAttempt(n=>n+1)}/></View>:
+       accounts.length===0?<Text>No active cash accounts. Add an account in Cashbook to issue an advance.</Text>:
+       <Select label="Cash account" options={accounts} value={account} onChange={v=>setAccount(String(v??''))}/>}
+     <View style={S.row}><Field label="Advance amount" value={amount} onChange={setAmount} numeric/>
+       <StockDateField label="Date issued" value={issueDate} onChange={setIssueDate}/></View>
+     {beforeOpening&&<Text style={S.error}>Date issued must be on or after the account opening date.</Text>}
+   </>}
+   <Button title={issueCash?'Create trip and issue cash':'Create town trip'} disabled={busy||!ready} onPress={create}/>
+ </>;
 }
 export function TripDetails({trip,desk,save,busy}:{trip:TownTrip;desk:Desk;save:Action;busy:boolean}){
  const [units,setUnits]=useState<Record<number,string>>({}),[outcomes,setOutcomes]=useState<Record<number,string>>({}),[amounts,setAmounts]=useState<Record<number,string>>({}),[refs,setRefs]=useState<Record<number,string>>({});
