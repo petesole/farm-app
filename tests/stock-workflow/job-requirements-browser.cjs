@@ -83,7 +83,7 @@ async function run(browser,width){
   d.purchasing_feed.can_receive_job_orders=true;
   d.receipt_verification.receipts=[{id:'r7',request_number:7,receipt_action:'job_delivery',payload:{invoice_number:'INV-7',receipt_date:'2026-11-24',owner_code:'JS',supplier:supplier.label,lines:[{order_line_id:71,ref:base.ref,kind:'sample',item_name:'Outer hub',quantity:1,unit_price:12,marking:'MARK-7'}]}}];
  });
- await context.route('**/functions/v1/stock-buying-development',async route=>{
+ await context.route('**/functions/v1/{stock-buying-development,stock-v2-demo-workflow}',async route=>{
   if(route.request().method()!=='POST')return route.fallback();
   const body=route.request().postDataJSON();
   if(!['job_requirement','job_delivery','create_job_card'].includes(body.action))return route.fallback();

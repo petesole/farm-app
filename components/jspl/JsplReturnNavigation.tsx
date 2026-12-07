@@ -14,8 +14,13 @@ export function JsplReturnNavigation(){
   if(path==="/labour" || path.startsWith("/labour-"))return null;
   // Rainfall screens supply their own return control.
   if(path.includes("/rainfall/") || path==="/rainfall-entry")return null;
-  // Stock screens provide their own navigation: Main on Stock Dashboard, Stock on subpages.
-  if(path.includes("stock-v2-") || path.endsWith("/stock-test") || /^\/(labour-entry|labour-history|labour-correction)$/.test(path) || path.includes("/home/labour_v2") || path.endsWith("/labour") || path.includes("/home/field-master-dashboard") || path.includes("/home/tracecode-edit") || path.includes("/home/field-edit"))return null;
+  // Stock screens supply their own single return control.
+  if(path==="/stock" || path.endsWith("/stock-test") || path.includes("stock-v2-"))return null;
+  // These workflows provide their own return button to the originating list or dashboard.
+  if(/^\/(buying|cashbook|stock-dashboard|stock-direct-order|direct-issue|spray|job-cards|job-order-receiving|job-requirements|town-trips|outstanding-issues|diesel-costs|labour-payments|labour-payment-admin|labour-payment-history|weighbridge-market-accounts)$/.test(path))return null;
+  // Promoted irrigation screens provide their own single branded return control.
+  if(path.endsWith('/irrigation_main_dashboard')||path.includes('/home/irrigation/'))return null;
+  if(path==='/labour'||path==='/labour-reports'||path==='/labour-date-report')return null;
   if(["/companies","/vehicle-management","/vehicle-detail","/vehicle-types","/vehicle-type-edit"].includes(path))return null;
   const isMain=path.endsWith("/main-dashboard") || path.endsWith("/field-dashboard") || path==="/fuel" || path.endsWith("/fuel") || path==="/weighbridge" || path.endsWith("/wb-admin");
   if(isMain)return null;

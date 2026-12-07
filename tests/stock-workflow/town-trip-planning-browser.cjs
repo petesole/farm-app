@@ -15,7 +15,7 @@ async function scenario(browser,width,role){
   trip=makeTrip();api=d.town_trips={line_planning:true,can_create:role==='admin',can_receive_plan:role==='admin',can_report:role==='driver',drivers:[{id:'d',email:'Jack'}],available_lines:[line,other],orders:[],trips:role==='admin'?[]:[trip]};
   d.job_requirements={rows:[],owners:[],suppliers:[],access:{is_admin:true},progress:[{...req,stage:'Awaiting Order',qty:3,po:'PO-9',price:12.5,supplier:'Bearing Centre'},{...req,stage:'Town List',qty:2,po:'PO-9',trip:17,price:12.5,supplier:'Bearing Centre'},{...req,stage:'Received',qty:1,po:'PO-8',trip:12,receipt_date:'2026-11-22',invoice:'INV-22',price:12,supplier:'Bearing Centre'}]};
  });
- await ctx.route('**/functions/v1/stock-buying-development',async route=>{
+ await ctx.route('**/functions/v1/{stock-buying-development,stock-v2-demo-workflow}',async route=>{
   if(route.request().method()!=='POST')return route.fallback();
   const body=route.request().postDataJSON();if(body.action!=='trip_plan')return route.fallback();lastPost=body;
   if(body.command==='create')api.trips=[trip];

@@ -58,7 +58,7 @@ async function check(browser, role) {
     const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
       description:s.item,card_type:'Irrigation',category_name:'Bearings'}));
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
-    await context.route('**/*stock-buying-development*',r=>new URL(r.request().url()).searchParams.has('job_requirements')
+    await context.route('**/*{stock-buying-development,stock-v2-demo-workflow}*',r=>new URL(r.request().url()).searchParams.has('job_requirements')
       ? r.fulfill({headers,json:{rows:[],progress,owners:[],suppliers:[],access}}) : r.fallback());
     const page = await context.newPage();
     const faults=[];

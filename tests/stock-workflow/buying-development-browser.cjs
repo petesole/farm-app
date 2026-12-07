@@ -1,3 +1,4 @@
+const isStockService=url=>['/functions/v1/stock-v2-demo-workflow','/functions/v1/stock-buying-development'].includes(url.pathname);
 // Run against the development site with dedicated, assigned test sign-ins.
 // This checks the screens and their real backend reads without posting transactions.
 const assert = require('node:assert/strict');
@@ -94,8 +95,8 @@ async function displayFixture(context,role,configure){
     }
     else if(u.pathname==='/rest/v1/rpc/my_farm_app_roles')response=[role];
     else if(u.pathname==='/rest/v1/tracecode'||u.pathname==='/rest/v1/crop')response=[];
-    else if(req.method()==='GET'&&u.pathname.endsWith('/stock-buying-development'))response=lookups[[...u.searchParams.keys()][0]||'snapshot'];
-    else if(req.method()==='POST'&&u.pathname.endsWith('/stock-buying-development')&&['create_town_trip','edit_town_trip','report_town_trip_order','finalise_town_trip'].includes(req.postDataJSON().action)){
+    else if(req.method()==='GET'&&isStockService(u))response=lookups[[...u.searchParams.keys()][0]||'snapshot'];
+    else if(req.method()==='POST'&&isStockService(u)&&['create_town_trip','edit_town_trip','report_town_trip_order','finalise_town_trip'].includes(req.postDataJSON().action)){
       const body=req.postDataJSON(),trips=lookups.town_trips.trips;
       let trip=trips.find(trip=>trip.id===body.trip_id);
       if(body.action==='report_town_trip_order'){
@@ -112,7 +113,7 @@ async function displayFixture(context,role,configure){
       }
       response={success:true,result:{id:trip.id,trip_number:trip.trip_number}};
     }
-    else if(req.method()==='POST'&&buyer&&u.pathname.endsWith('/stock-buying-development')&&
+    else if(req.method()==='POST'&&buyer&&isStockService(u)&&
       ['create_job_card','edit_job_card','set_job_part_price','finalise_job_card','cancel_job_part_balance'].includes(req.postDataJSON().action)){
       const {action,payload}=req.postDataJSON();
       const jobs=lookups.job_cards;
@@ -145,7 +146,7 @@ async function displayFixture(context,role,configure){
         response={success:true,result:{id:card.id,job_number:card.job_number}};
       }
     }
-    else if(req.method()==='POST'&&buyer&&u.pathname.endsWith('/stock-buying-development')&&req.postDataJSON().action==='workflow_command'){
+    else if(req.method()==='POST'&&buyer&&isStockService(u)&&req.postDataJSON().action==='workflow_command'){
       const {command,data}=req.postDataJSON();
       if(command==='authorise_po'){
         assert(admin);const doc=lookups.workflow_context.documents.find(d=>d.id===data.id);
@@ -164,7 +165,7 @@ async function displayFixture(context,role,configure){
       serviceCard.purchase_orders=[{request_number:30,owner_code:'JS',status}];
       response={success:true,result:{id:data.id}};
     }
-    else if(req.method()==='POST'&&(buyer||stores)&&u.pathname.endsWith('/stock-buying-development')&&['reserve_job_part','issue_job_part'].includes(req.postDataJSON().action)){
+    else if(req.method()==='POST'&&(buyer||stores)&&isStockService(u)&&['reserve_job_part','issue_job_part'].includes(req.postDataJSON().action)){
       const body=req.postDataJSON();
       const card=lookups.job_cards.cards.find(c=>c.parts.some(p=>p.part_id===body.part_id));
       const part=card.parts.find(p=>p.part_id===body.part_id);
@@ -173,7 +174,7 @@ async function displayFixture(context,role,configure){
       card.clearance_reason=part.reserved?'Issue or release the reserved stock.':part.issued<part.quantity?'Issue the outstanding Job Card items.':null;
       response={success:true,result:{part_id:part.part_id}};
     }
-    else if(req.method()==='POST'&&u.pathname.endsWith('/stock-buying-development')&&admin){
+    else if(req.method()==='POST'&&isStockService(u)&&admin){
       const {action,payload}=req.postDataJSON();
       if(action==='combined_grv'){
         assert.equal(payload.supplier,'Delivered supplier');assert.equal(payload.owner_code,'C73');
@@ -251,7 +252,7 @@ async function check(browser, role, width) {
   page.on('pageerror', error => faults.push(page.url()+' '+error.message));
   page.on('response', response => {
     const url = new URL(response.url());
-    if (!url.pathname.endsWith('/stock-buying-development')) return;
+    if (!isStockService(url)) return;
     if (response.status() >= 400) faults.push(url.search+' HTTP '+response.status());
     else for (const key of url.searchParams.keys()) received.add(key);
   });
@@ -596,7 +597,7 @@ async function check(browser, role, width) {
       await page.getByPlaceholder('Required',{exact:true}).fill('12');
       await page.getByText('Submit invoice for verification',{exact:true}).click();
       await page.getByText('Receipt 73 submitted for Admin verification.',{exact:true}).waitFor();
-      await page.route('**/stock-buying-development?job_cards=1',route=>route.fulfill({
+      await page.route('**/{stock-buying-development,stock-v2-demo-workflow}?job_cards=1',route=>route.fulfill({
         headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'},json:{cards:[],can_create:true,can_main:true},
       }));
       await page.goto(site+'/job-cards?view=history');

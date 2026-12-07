@@ -83,7 +83,7 @@ export default function LoginScreen() {
         else if(stock?.is_buyer)roles.push("buyer");
         if(stock?.is_driver)roles.push("driver");
         if(stock?.is_workshop)roles.push("workshop");
-      } catch { /* Existing assigned modules keep their access when Stock is unavailable. */ }
+      } catch { /* Other assigned modules remain available when Stock is offline. */ }
       const { data: jobsAccess, error: jobsAccessError } = await supabase.rpc("jobs_app_can_access");
       const canUseJobsApp = !jobsAccessError && jobsAccess === true;
       const hasFarmingRole = roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "stock", "buyer", "driver", "workshop", "pastel"].includes(r));

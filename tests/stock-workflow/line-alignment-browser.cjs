@@ -70,7 +70,7 @@ async function run(browser,width) {
   });
   const sheet={sheet_id:1,take_date:'2026-11-20',take_number:'S-1',groups:['chemical'],status:'draft',version:1};
   const sample={item_code:'COUNT-1',item_name:'Long stock product description',category:'Chemical',hs:12,ao:14};
-  await context.route('**/stock-buying-development?combined_stocktake_*',route=>{
+  await context.route('**/{stock-buying-development,stock-v2-demo-workflow}?combined_stocktake_*',route=>{
     const k=new URL(route.request().url()).searchParams;
     const data=k.has('combined_stocktake_groups')?{groups:[],is_admin:true,can_print:false}:
       k.has('combined_stocktake_lines')?{sheet,rows:[sample],is_admin:true,can_print:false}:{rows:[sheet]};

@@ -102,7 +102,7 @@ export default function TabsLayout() {
     return <Redirect href="/irrigation_main_dashboard" />;
   }
 
-  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update" && pathname !== "/tractor-operations") {
+  if (canJobs && !isAdmin && !canFuel && !canLabour && !canStock && !canBuy && !canWorkshop && !canDrive && !canIrrigation && !canPastel && pathname !== "/jobs-app" && pathname !== "/jobs-app-update") {
     return <Redirect href="/jobs-app" />;
   }
 
