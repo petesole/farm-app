@@ -90,6 +90,7 @@ async function run() {
   const route = {push:value=>{destination=value;}};
   const dashboard = loadFile("app/(tabs)/main-dashboard.tsx", {
     react:{useState:()=>[true,()=>{}],useEffect:()=>{}}, "react-native":native,
+    "@expo/vector-icons/MaterialIcons":{default:"Icon"},
     "expo-router":{router:route}, "@/supabase":{supabase},
     "@/components/jspl/JsplModuleHeader":{JsplModuleHeader:"Header"},
     "@/components/jspl/JsplDashboardButton":{JsplDashboardButton:button}, "@/constants/jspl-design":design,
