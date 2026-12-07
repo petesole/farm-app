@@ -6,7 +6,7 @@ import {StockButton,StockSelect,stockStyles as S} from './StockWorkflowControls'
 import {labourExportXLSX} from '@/lib/labour-xlsx-export';
 import {printStockSheet} from '@/utils/stock-sheet';
 import {ReportColumn,reportValue,reportRows,reportOptions,reportFilterColumns,reportTotals,reportHTML} from '@/utils/stock-report';
-export function StockReport<Row>({title,rows,columns,initialFilters,primaryFilter,onPrimaryFilterChange,measures=[],groupKey,decimals=3,compact=false,renderCell,onVisibleRowsChange,highlightRow}:{initialFilters?:Record<string,string>;primaryFilter?:string;onPrimaryFilterChange?:(value:string)=>void;compact?:boolean;decimals?:number;title:string;rows:readonly Row[];columns:ReportColumn<Row>[];measures?:string[];groupKey?:string;renderCell?:(row:Row,column:ReportColumn<Row>)=>ReactNode;onVisibleRowsChange?:(rows:Row[])=>void;highlightRow?:(row:Row)=>boolean}){
+export function StockReport<Row>({title,rows,columns,initialFilters,primaryFilter,onPrimaryFilterChange,measures=[],groupKey,decimals=3,compact=false,renderCell,onVisibleRowsChange,highlightRow,headerControls}:{initialFilters?:Record<string,string>;primaryFilter?:string;onPrimaryFilterChange?:(value:string)=>void;compact?:boolean;decimals?:number;title:string;rows:readonly Row[];columns:ReportColumn<Row>[];measures?:string[];groupKey?:string;renderCell?:(row:Row,column:ReportColumn<Row>)=>ReactNode;onVisibleRowsChange?:(rows:Row[])=>void;highlightRow?:(row:Row)=>boolean;headerControls?:Record<string,ReactNode>}){
  const [filters,setFilters]=useState<Record<string,string>>(()=>initialFilters??{}),[preview,setPreview]=useState(false),[error,setError]=useState('');
  useEffect(()=>{setFilters(old=>{const next={...old};for(const c of columns)if(next[c.key]&&!reportOptions(rows,columns,old,c.key).includes(next[c.key]))delete next[c.key];return JSON.stringify(next)===JSON.stringify(old)?old:next})},[rows,columns]);
  const visible=useMemo(()=>reportRows(rows,columns,filters),[rows,columns,filters]);
@@ -33,7 +33,7 @@ export function StockReport<Row>({title,rows,columns,initialFilters,primaryFilte
   const members=showFilter?reportFilterColumns(columns,c.key):[];
   const label=members.map(column=>column.title).join(' / ');
   return <View key={c.key} style={{width:c.width??155,paddingHorizontal:8,paddingVertical:4}}>
-   {(!compact||!showFilter)&&<Text style={{fontWeight:'700',textAlign:compact&&c.kind==='number'?'right':compact&&c.onPress?'center':'left'}}>{c.title}</Text>}
+   {headerControls?.[c.key]??((!compact||!showFilter)&&<Text style={{fontWeight:'700',textAlign:compact&&c.kind==='number'?'right':compact&&c.onPress?'center':'left'}}>{c.title}</Text>)}
    {showFilter&&selector(c,compact?label:'Filter '+label)}
   </View>;
  })}</View>

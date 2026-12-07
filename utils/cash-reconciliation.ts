@@ -11,11 +11,13 @@ export type RefundCredit={credit_id:string;supplier_name:string;owner_code:strin
 export type RefundLink={id:string;entry_id:string;credit_id:string;credit_note_number:string;owner_code:string;supplier_name:string;amount:number;status:'Linked'|'Reversed'|'Unlinked';removal_reason:string|null};
 export type CashDesk = {credits?:RefundCredit[];refunds?:RefundLink[];tripCash:TripCash[];payments:CashPayment[];targets:CashTarget[];links:CashAllocation[]};
 export type CashAccount = {id:string;name:string;currency:string;active:boolean};
-export type CashCommand = 'quick'|'post'|'link'|'pay'|'refund'|'link_refund'|'unlink_refund';
+export type CashCommand = 'quick'|'post'|'link'|'pay'|'refund'|'link_refund'|'unlink_refund'|'market_receipt';
 type Payload = Record<string,unknown>;
 
 async function request(command:string,payload:Payload,operation:string|null){
-  const {data,error}=await supabase.rpc('cash_book_reconcile',{p_command:command,p_payload:payload,p_operation:operation});
+  const {data,error}=command==='market_receipt'
+    ? await supabase.rpc('cash_book_market_receipt',{p_payload:payload,p_operation:operation})
+    : await supabase.rpc('cash_book_reconcile',{p_command:command,p_payload:payload,p_operation:operation});
   if(error)throw Object.assign(new Error(error.message),{code:error.code});
   return data;
 }

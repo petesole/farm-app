@@ -271,13 +271,16 @@ export default function PotatoMarket() {
     setError("");
     if (!newMarketName.trim()) { setError("Enter the market name to add it to the customer list."); return; }
     setBusy(true);
-    const { data, error: addError } = await supabase.rpc("potato_market_add_market", { p_market_name: newMarketName.trim() });
-    setBusy(false);
-    if (addError) { setError(addError.message); return; }
-    await load();
-    setMarketId(String(data));
-    setNewMarketName("");
-    setAddingMarket(false);
+    try {
+      const { data, error: addError } = await supabase.rpc("potato_market_add_market", { p_market_name: newMarketName.trim() });
+      if (addError) throw addError;
+      const updated = await load();
+      if (!updated.customers?.some((c:Market)=>c.id===data)) throw Error("Market could not be verified. Retry with the same name.");
+      setMarketId(String(data));
+      setNewMarketName("");
+      setAddingMarket(false);
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
   }
 
   if (admin === null) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}><ActivityIndicator /></View>;
@@ -351,10 +354,13 @@ export default function PotatoMarket() {
         <Picker.Item label="Pre-Sale" value="presale"/>
       </Picker>
       {marketEntryType==="payment"&&<>
-      <Text style={{fontSize:18,fontWeight:"700"}}>{editingPayment?"Edit market payment":"New market payment"}</Text>
+      <Text style={{fontSize:18,fontWeight:"700"}}>{editingPayment?"Edit market payment":"Market payment"}</Text>
+      {!editingPayment&&<Button label="Record cash receipt in Cashbook" onPress={()=>router.push({
+        pathname:"/(tabs)/cashbook",params:{view:"market",...(marketId?{market:marketId}:{})}
+      })}/>}
       <Text>Payment record</Text>
       <Picker selectedValue={paymentEdit} onValueChange={setPaymentEdit}>
-        <Picker.Item label="New payment" value="new" />
+        <Picker.Item label="New non-cash payment" value="new" />
         {payments.map(payment => <Picker.Item key={payment.payment_id} label={`${payment.market_name} · ${showDate(payment.payment_date)} · ${Number(payment.amount).toFixed(2)}`} value={payment.payment_id} />)}
       </Picker>
       <Text>Market</Text>
@@ -489,8 +495,8 @@ export default function PotatoMarket() {
           contractValue:t.contractValue+Number(l.contracted)*Number(l.price),
           soldValue:t.soldValue+Number(l.sold_value)
         }),{contracted:0,allocated:0,collected:0,reserved:0,outstanding:0,contractValue:0,soldValue:0});
-        const paymentValue=payments.filter(p=>Number(p.customer_id??p.market_id)===selectedPresaleReport.customer_id)
-          .reduce((v,p)=>v+Number(p.amount||0),0);
+        const paymentValue=transactionRows.filter(p=>p.entry_type==="payment"&&Number(p.customer_id)===selectedPresaleReport.customer_id)
+          .reduce((v,p)=>v-Number(p.signed_amount||0),0);
         const sameCustomerContracts=presales.filter(p=>p.customer_id===selectedPresaleReport.customer_id).length;
         const status=selectedPresaleReport.status==="cancelled"?"Cancelled":
           totals.outstanding===0&&totals.reserved===0?"Fulfilled":

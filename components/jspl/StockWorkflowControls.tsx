@@ -1,4 +1,5 @@
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Picker} from '@react-native-picker/picker';
 import {JsplSearchCombo} from './JsplSearchCombo';
 import {jsplColors as C,jsplSizes} from '@/constants/jspl-design';
 import {ApprovalDocument,documentLabel} from '@/utils/stock-workflow';
@@ -31,4 +32,18 @@ export function StockDocumentSummary({document:d}:{document:ApprovalDocument}){
  {d.kind==='po'?(p.lines??[]).map((l:any,i:number)=><Text key={i} style={stockStyles.text}>{l.job_number?'JC-'+l.job_number+' · ':''}{l.ref?l.ref+' · ':''}{l.item_name??l.item_code}{l.part_number?' · '+l.part_number:''}{l.quote_work?' · '+l.quote_work+' ('+l.quote_ref+')':''} · {l.quantity} × {l.unit_price==null?'Price not set':Number(l.unit_price).toFixed(2)}</Text>):<><Text style={stockStyles.text}>Supplier credit: {Number(p.total_amount).toFixed(2)} · {p.action==='return_credit'?'Returned stock':'Price only'}</Text>{(p.allocations??[]).map((l:any,i:number)=><Text key={i}>{l.item_name??'Return line '+l.return_line_id} · {l.quantity} × {Number(l.unit_credit_price).toFixed(2)}</Text>)}{p.receipt_label?<Text>{p.receipt_label}</Text>:null}{p.reason?<Text>{p.reason}</Text>:null}{p.notes?<Text>{p.notes}</Text>:null}</>}
  {d.received?<Text style={stockStyles.muted}>Locked — stock has been received.</Text>:null}{d.kind==='credit'&&d.status==='applied'?<Text style={stockStyles.muted}>Approved and applied — locked.</Text>:null}{d.decision_reason?<Text style={stockStyles.error}>{d.decision_reason}</Text>:null}
  </View>
+}
+export function StockDropdown({label,value,options,onChange,disabled=false}:{
+ label:string;value:string|number|null;options:{id:string|number;label:string}[];
+ onChange:(value:string|number|null)=>void;disabled?:boolean;
+}){
+ return <View style={{gap:5,flexGrow:1,minWidth:150}}><Text style={stockStyles.text}>{label}</Text>
+  <View style={{borderWidth:1,borderColor:C.border,borderRadius:8,overflow:'hidden'}}>
+   <Picker accessibilityLabel={label} mode="dropdown" enabled={!disabled} selectedValue={value===null?'':String(value)}
+    onValueChange={v=>onChange(options.find(option=>String(option.id)===String(v))?.id??null)}
+    style={{backgroundColor:C.surface,color:C.text,minHeight:44}}>
+    <Picker.Item label={'Choose '+label.toLowerCase()} value=""/>
+    {options.map(option=><Picker.Item key={option.id} label={option.label} value={String(option.id)}/>)}
+   </Picker>
+  </View></View>;
 }
