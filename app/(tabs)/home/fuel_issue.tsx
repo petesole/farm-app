@@ -89,7 +89,7 @@ export default function FuelIssueScreen() {
   const [notes, setNotes] = useState<string>('');
   const [plannedJobs,setPlannedJobs] = useState<PlannedJob[]>([]);
   const [splits,setSplits] = useState<SplitRow[]>([{key:'',litres:''}]);
-  const [unplanned,setUnplanned] = useState(false);
+  const [unplanned,setUnplanned] = useState(true);
   const [issueMode,setIssueMode] = useState<'WORK'|'TRIP'>('WORK');
   const [planLoading,setPlanLoading] = useState(false);
   const [planJobFilter,setPlanJobFilter] = useState("all");
@@ -165,7 +165,7 @@ export default function FuelIssueScreen() {
   const planEligible = !selectedVehicle?.is_other && (vehicleType === 1 || vehicleType === 2 || [1, 2, 3, 10].includes(tractorClass));
   const vehicleName = (selectedVehicle?.vehicle_name ?? '').toLowerCase();
   const isHarvester = tractorClass === 10 || /harvest|combine|case 2388/.test(vehicleName);
-  const tractorProgrammeCandidate = vehicleType===1 && [1,2,3].includes(tractorClass) && !isHarvester && !selectedVehicle?.is_other;
+  const tractorProgrammeCandidate = !unplanned && vehicleType===1 && [1,2,3].includes(tractorClass) && !isHarvester && !selectedVehicle?.is_other;
   const [programmeVehicle,setProgrammeVehicle]=useState<{vehicle:number;managed:boolean}|null>(null);
   const managedTractor = tractorProgrammeCandidate && programmeVehicle?.vehicle===vehicleId && programmeVehicle.managed;
   useEffect(()=>{
@@ -313,11 +313,11 @@ export default function FuelIssueScreen() {
 
   useEffect(() => {
     loadVehicles();
-    loadPlannedJobs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    setUnplanned(true);
     setMeterReading('');
     loadLastMeterReading(vehicleId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -429,7 +429,7 @@ export default function FuelIssueScreen() {
       ? await supabase.from('fuel_issue').insert({
           fuel_issue_date:todayISO,vehicle_id:vehicleId,fuel_issued:qty,
           meter_reading:selected.has_meter?meterValue:null,
-          outgrower_tracecode_id:isOutgrowerIssue?outgrowerTracecodeId:null,
+          ...(isOutgrowerIssue ? {outgrower_tracecode_id:outgrowerTracecodeId} : {}),
           notes:isOutgrowerIssue?(notes.trim()||null):'[UNPLANNED] '+notes.trim(),
         })
       : await supabase.rpc('create_planned_fuel_issue',{
@@ -538,20 +538,19 @@ export default function FuelIssueScreen() {
 
       {managedTractor ? <ThemedView style={styles.card}>
         <ThemedText type="subtitle">Tractor Programme Fuel Issue</ThemedText>
+        <Pressable style={styles.secondaryBtn} disabled={saving} onPress={()=>setUnplanned(true)}><ThemedText>Issue to vehicle and allocate later</ThemedText></Pressable>
         <Pressable style={styles.secondaryBtn} onPress={openTractorIssue}><ThemedText>Open today’s tractor programme</ThemedText></Pressable>
       </ThemedView> : <ThemedView style={styles.card}>
-        <ThemedText type="subtitle">{isOutgrowerIssue ? 'Outgrower Fuel Issue' : planEligible ? 'Planned Job Allocation' : 'Unplanned Fuel Issue'}</ThemedText>
-        {isOutgrowerIssue ? (
-          <ThemedText style={styles.small}>Direct issue to {selectedOutgrower?.tracecode_name}. It will appear under its own monthly category.</ThemedText>
-        ) : (
-          <ThemedText style={styles.small}>Vehicle check: {selectedVehicle?.vehicle_name ?? 'No vehicle matched'} • Type {String(selectedVehicle?.vehicle_type_id ?? 'missing')} • Class {String(selectedVehicle?.tractor_class_id ?? 'missing')} • {planEligible ? 'PLANNED ELIGIBLE' : 'UNPLANNED ONLY'}</ThemedText>
-        )}
-        {planEligible ? <ThemedText style={styles.small}>Select jobs from weekly planning. Fuel may be divided across multiple jobs.</ThemedText> : null}
-        {planEligible ? (
-          <Pressable style={styles.secondaryBtn} disabled={saving} onPress={()=>setUnplanned(x=>!x)}>
-            <ThemedText>{unplanned?'Unplanned issue ✓ (tap for planned)':'Planned issue ✓ (tap for unplanned)'}</ThemedText>
+        <ThemedText type="subtitle">{isOutgrowerIssue ? 'Outgrower Fuel Issue' : issueUnplanned ? 'Issue to vehicle' : 'Planned Job Allocation'}</ThemedText>
+        {isOutgrowerIssue && <ThemedText style={styles.small}>Direct issue to {selectedOutgrower?.tracecode_name}.</ThemedText>}
+        {planEligible && (
+          <Pressable style={styles.secondaryBtn} disabled={saving} onPress={()=>{
+            if (unplanned) void loadPlannedJobs();
+            setUnplanned(!unplanned);
+          }}>
+            <ThemedText>{unplanned ? 'Allocate to a planned job now' : 'Issue to vehicle and allocate later'}</ThemedText>
           </Pressable>
-        ) : <ThemedText style={styles.small}>Unplanned issue — this vehicle is not a tractor, harvester or truck.</ThemedText>}
+        )}
         {planEligible && !unplanned ? (
           <View style={{gap:10}}>
             {planLoading ? <ActivityIndicator/> : null}
@@ -616,7 +615,7 @@ export default function FuelIssueScreen() {
             <ThemedText style={styles.small}>Allocated to planned jobs: {splitTotal.toFixed(1)} L</ThemedText>
             <Pressable onPress={loadPlannedJobs} disabled={saving}><ThemedText style={styles.small}>Refresh planned jobs</ThemedText></Pressable>
           </View>
-        ):<ThemedText style={styles.small}>{isOutgrowerIssue ? 'This issue will be recorded against the selected outgrower trace code.' : 'This issue will be flagged as unplanned and can be allocated later.'}</ThemedText>}
+        ) : null}
       </ThemedView>}
       {!managedTractor && <>
 
