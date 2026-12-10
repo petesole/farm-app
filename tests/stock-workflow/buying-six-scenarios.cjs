@@ -138,4 +138,5 @@ console.log('PASS 5 · Medical Aid cash PO, receipt and USD 35 reconciled, zero 
 
 if(process.env.BUYING_TEST_EXPORT)await require('./buying-workflow-ui.cjs')(db,admin,buyer,day);
 }finally{await db.close()}}
-run().catch(e=>{console.error(e.stack,e.cause?.where||e.where||'',e.cause?.detail||e.detail||'');process.exitCode=1});
+module.exports={testBuyingScenarios:run};
+if(require.main===module)run().catch(e=>{console.error(e.stack,e.cause?.where||e.where||'',e.cause?.detail||e.detail||'');process.exitCode=1});

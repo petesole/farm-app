@@ -1,6 +1,7 @@
 const fs=require('fs'),assert=require('node:assert/strict');const {randomUUID:uuid}=require('crypto');const {fixture}=require('./fixture.cjs');
 const root=require('path').resolve(__dirname,'../..');
 (async()=>{
+ await require('./buying-six-scenarios.cjs').testBuyingScenarios();
  const db=await fixture();let passed=0;
  const q=async(sql,args=[])=>db.query(sql,args);const scalar=async(sql,args=[])=>Object.values((await q(sql,args)).rows[0])[0];
  const check=(v,label)=>{assert(v,label);passed++;console.log('PASS',label)};
