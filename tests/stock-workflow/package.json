@@ -1,7 +1,7 @@
 {
   "private": true,
   "scripts": {
-    "test": "node run.cjs"
+    "test": "node run.cjs && node buying-six-scenarios.cjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.16",

@@ -51,6 +51,6 @@ export default function DieselCosts(){
  {desk.access.is_admin&&ledger.unpriced.length>0&&<View style={S.row}><Select label="Unpriced manual fuel receipt" options={ledger.unpriced.map(r=>({id:String(r.id),label:displayJsplDate(r.date)+' · '+r.supplier+' · '+litres(r.litres)+' (#'+r.id+')'}))} value={manual} onChange={v=>setManual(String(v??''))}/>
  {!!manual&&<><Field numeric label="Confirmed delivered cost ($)" value={value} onChange={setValue}/><Button title="Save receipt cost" disabled={busy||!(Number(value)>0)} onPress={()=>void save()}/></>}</View>}
  <Select label="Show" options={['Tanker receipts','Fuel movements'].map(id=>({id,label:id}))} value={view} onChange={v=>setView(String(v??'Tanker receipts'))}/>
- {view==='Fuel movements'?<StockReport title="Fuel movements and weighted costs" primaryFilter="kind" rows={ledger.rows.slice().reverse()} columns={movementColumns} measures={['quantity']}/>:<StockReport title="Diesel Received" primaryFilter="supplier" rows={desk.diesel?.loads??[]} columns={columns} measures={['tanker','dip','loss']}/>}</>}
+ {view==='Fuel movements'?<StockReport dashboard="list" title="Fuel movements and weighted costs" primaryFilter="kind" rows={ledger.rows.slice().reverse()} columns={movementColumns} measures={['quantity']}/>:<StockReport dashboard="diesel" title="Diesel Received" primaryFilter="supplier" rows={desk.diesel?.loads??[]} columns={columns} measures={['tanker','dip','loss']}/>}</>}
  </ScrollView>;
 }

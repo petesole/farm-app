@@ -333,7 +333,7 @@ export default function JobCards() {
       {openRequirement?<Modal visible onRequestClose={()=>setOpenRequirement('')}><JobRequirements initialLine={openRequirement} onDone={()=>{setOpenRequirement('');destinationLines.refresh();void load()}}/></Modal>:null}
       <StockDateField label="Transaction date" value={date} onChange={setDate}/>
       <StockField label={usingAsset?'Problem description':'Purpose'} value={description} onChange={setDescription}/>
-      <StockLineTable columns={partColumns} rows={parts.map((part,index)=>{
+      <StockLineTable fit columns={partColumns} rows={parts.map((part,index)=>{
         const stockOnly=categoryFor(part.category_id)?.stock_only===true;
         const saved=!!part.supplier_line_id;
         const partChoices=[...(!stockOnly?[{id:'@sample',label:'Match from sample'},{id:'@repair',label:'Send for repair'}]:[]),
@@ -426,7 +426,7 @@ export default function JobCards() {
         {part.line_purpose&&part.line_purpose!==card.work_description?<Text style={styles.muted}>{part.line_purpose}</Text>:null}
         {part.part_number?<Text style={styles.muted}>Part number · {part.part_number}</Text>:null}
         <Text style={styles.text}>{part.unit_price===null?'Unit price pending':'Unit price · '+Number(part.unit_price).toFixed(2)+' · '+(part.price_supplier_name||'Supplier not recorded')}</Text>
-        {data.can_buy&&!card.closed_at?(priceEdit?.id===part.part_id?<StockLineTable
+        {data.can_buy&&!card.closed_at?(priceEdit?.id===part.part_id?<StockLineTable fit
           columns={[{label:'Unit price',width:100},{label:'Supplier',width:190,grow:1},{label:'',width:112},{label:'',width:86}]}
           rows={[{key:part.part_id,cells:[
             <StockField hideLabel label="Unit price" value={priceEdit.value} numeric onChange={value=>setPriceEdit({...priceEdit,value,supplier:value.trim()?priceEdit.supplier:null})}/>,

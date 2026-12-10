@@ -62,9 +62,21 @@ async function checklist(browser){
  for(const [k,total] of [['Transport','320'],['Diesel','6750']]){
   await button(buyer,'Delivery note DN-4500').nth(k==='Transport'?1:0).click();await box(buyer,'Invoice number').fill(k+'-71');await pick(buyer,'Invoice type','Basic Invoice');
   await box(buyer,'Invoice total ($)').fill(total);await button(buyer,'Match invoice').click();await buyer.getByText('Invoice matched to fuel GRV-91.').waitFor();
+  // The confirmation renders before the refreshed outstanding list returns.
+  const remaining=k==='Transport'?1:0;
+  await button(buyer,'Delivery note DN-4500').nth(remaining).waitFor({state:'detached'});
+  assert.equal(await button(buyer,'Delivery note DN-4500').count(),remaining);
  }
  assert.equal(await button(buyer,'Delivery note DN-4500').count(),0);await tab(buyer,'Receiving');await button(buyer,'Diesel Received and fuel costing').click();
  await buyer.getByText('Transport-71',{exact:true}).waitFor();await buyer.getByText('Diesel-71',{exact:true}).waitFor();
+ for(const width of [1366,1024,800]){
+  await buyer.setViewportSize({width,height:900});
+  const fits=await buyer.getByTestId('buying-grid').filter({hasText:'Diesel-71'}).evaluate(el=>{
+   const scroller=el.parentElement.parentElement;
+   return el.getBoundingClientRect().right<=innerWidth&&scroller.scrollWidth<=scroller.clientWidth+1;
+  });
+  assert(fits,'Diesel register overflow at '+width);
+ }
  assert.deepEqual(calls,['diesel_order','diesel_approve','diesel_issue','diesel_accept','diesel_invoice','diesel_invoice']);
  console.log('PASS diesel direct order, authorisation, partial tanker, independent invoice matching and Fuel register');
 }

@@ -14,11 +14,12 @@ type Props = {
   disabled?: boolean;
   hideLabel?: boolean;
   compactWeb?: boolean;
+  dense?: boolean;
   onCreate?: (query:string)=>void;
   createLabel?: string;
 };
 export function JsplSearchCombo({ label, selector, options, value, onChange,
-  includeInactive = false, placeholder = 'Search...', disabled = false, hideLabel = false, compactWeb = false, onCreate, createLabel='+ Add New' }: Props) {
+  includeInactive = false, placeholder = 'Search...', disabled = false, hideLabel = false, compactWeb = false, dense = false, onCreate, createLabel='+ Add New' }: Props) {
   const selected = options.find(o => o.id === value);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -33,10 +34,10 @@ export function JsplSearchCombo({ label, selector, options, value, onChange,
         placeholder={placeholder}
         onFocus={() => { setQuery(''); setExpanded(true); }}
         onChangeText={v => { setQuery(v); setExpanded(true); }}
-        style={[styles.input, compactWeb && styles.compactInput]} autoCorrect={false} />
+        style={[styles.input, (compactWeb || dense) && styles.compactInput]} autoCorrect={false} />
       {!disabled && value != null && <Pressable accessibilityRole="button" accessibilityLabel={'Clear ' + label}
         onPress={() => { onChange(null); setQuery(''); setExpanded(false); }}
-        style={[styles.clear, compactWeb && styles.compactClear]}><Text style={styles.clearText}>×</Text></Pressable>}
+        style={[styles.clear, (compactWeb || dense) && styles.compactClear]}><Text style={styles.clearText}>×</Text></Pressable>}
     </View>
     {expanded && !disabled && <ScrollView keyboardShouldPersistTaps="always"
       nestedScrollEnabled style={[styles.results, compactWeb && styles.popover]}>
