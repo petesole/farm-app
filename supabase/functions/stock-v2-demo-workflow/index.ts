@@ -132,7 +132,7 @@ Deno.serve(async(req)=>{
       exists(select 1 from cash_book.trip_advance a where a.id=e.id)
        or exists(select 1 from cash_book.trip_settlement s where s.return_entry_id=e.id) as trip_cash
       from cash_book.entry e order by e.entry_date desc,e.entry_number desc`,
-    db`select t.id,t.trip_number,t.trip_date::text,u.email as driver_name
+    db`select t.id,t.trip_number,t.trip_date::text,u.email as driver_name,buying_desk.planned_trip(t.id) as managed
       from stock_v2.town_trip t join auth.users u on u.id=t.driver_id order by t.trip_date desc,t.trip_number desc`,
     db`select a.id,a.trip_id,a.account_id,a.amount::text,e.currency,
       s.spend::text,s.cash_returned::text,s.receipt_reference,s.settled_date::text,
@@ -1063,7 +1063,7 @@ left join lateral (
        'TRIP-ADV-'||t.trip_number,'Town Trip cash advance',coalesce(u.email,'Assigned driver'),'confirmed',
        ${user.id}::uuid,${user.id}::uuid,now()
       from cash_book.account a cross join stock_v2.town_trip t join auth.users u on u.id=t.driver_id
-      where a.id=${account}::uuid and a.active and a.opening_date<=${date}::date and t.id=${trip}::uuid
+      where a.id=${account}::uuid and a.active and a.opening_date<=${date}::date and t.id=${trip}::uuid and t.finalised_at is null and not buying_desk.planned_trip(t.id)
        and not exists(select 1 from cash_book.trip_advance x where x.trip_id=t.id and x.account_id=a.id)
       returning id,entry_number`;
      if(!advance)throw Error("Choose an open account and a trip without an advance on that account.");
@@ -1072,6 +1072,8 @@ left join lateral (
      return creatingTrip?{...created,advance_id:advance.id,entry_number:advance.entry_number}:advance;
     }
     if(body.action==="cash_book_trip_settle"){
+     const [managed]=await tx`select buying_desk.planned_trip(trip_id) as linked from cash_book.trip_advance where id=${p.advance_id}::uuid`;
+     if(managed?.linked)throw Error("Use the Buying trip return to confirm payments, expenses and change.");
      const id=clean(p.advance_id),spend=clean(p.spend),returned=clean(p.cash_returned),date=clean(p.entry_date),reference=clean(p.receipt_reference);
      if(!uuid.test(id)||!amount.test(spend)||!amount.test(returned)||!iso.test(date)||!reference||reference.length>500)
       throw Error("Enter the spend, cash returned, date and supporting references.");

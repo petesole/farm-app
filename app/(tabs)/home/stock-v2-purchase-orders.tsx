@@ -151,7 +151,7 @@ export default function PurchaseOrders(){
  <Select label={owner==="AO"?"Supplier (optional)":"Supplier"} value={supplier} options={suppliers.filter(s=>s.active||s.supplier_name===supplier).map(s=>({id:s.supplier_name,label:s.supplier_name}))} disabled={!!sourceQuote} onChange={v=>selectSupplier(String(v??''))}/>
  <Field label="Order date (dd/mm/yyyy)" value={date} onChange={setDate}/>
  {selectedOwner?.po_requires_contract?<Select label="Contract" value={selectedOwner.default_contract_id==null?contract:Number(selectedOwner.default_contract_id)} disabled={!!selectedOwner.default_contract_id} options={(setup.contracts??[]).filter((c:any)=>c.active).map((c:any)=>({id:Number(c.contract_id),label:c.contract_code}))} onChange={v=>setContract(v==null?null:Number(v))}/>:null}
- <View style={S.card}><StockLineTable columns={orderColumns} rows={lines.map((l,n)=>({key:n,cells:[
+ <View style={S.card}><StockLineTable fit columns={orderColumns} rows={lines.map((l,n)=>({key:n,cells:[
    <View style={{gap:8}}><Select hideLabel label={'Product '+(n+1)} value={l.item_code}
      options={orderItems.filter(i=>!lines.some((x,j)=>j!==n&&x.item_code===i.item_code)).map(i=>({id:i.item_code,label:i.item_name+' · '+i.base_unit}))}
      onChange={v=>selectItem(n,String(v??''))} onCreate={canAddProduct?q=>{setNewProductName(q);setNewProductLine(n)}:undefined}/>

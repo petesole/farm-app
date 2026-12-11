@@ -46,14 +46,21 @@ export function DieselIssue({order,save,busy}:{order:DieselOrder;save:Action;bus
 }
 export function DieselAccept({desk,po,order,save,busy}:{po:DieselPO;order:DieselOrder}&Props){
  const [day,setDay]=useState(today),[note,setNote]=useState(''),[qty,setQty]=useState(''),[dip,setDip]=useState(''),[carrier,setCarrier]=useState(''),[charge,setCharge]=useState('');
- const due=po.litres-po.received-po.released,valid=positive(qty)&&Number(qty)<=due&&positive(dip)&&Number(dip)<=Number(qty);
+ const due=po.litres-po.received-po.released,over=Number(qty)>due,valid=positive(qty)&&positive(dip)&&Number(dip)<=Number(qty);
+ const [reason,setReason]=useState('');
+ const pending=desk.diesel_differences?.find(d=>d.po===po.id);
+ if(pending)return <><Text style={S.title}>PO-{po.id} · Diesel delivery discrepancy</Text><Text>Note {pending.delivery.ref} · {pending.delivery.date} · {litres(pending.outstanding)} L outstanding · {litres(pending.delivery.litres)} L on tanker note · {litres(pending.delivery.dip)} L measured.</Text>
+ <Text style={S.error}>{litres(pending.delivery.litres-pending.outstanding)} L above the order. Fuel posting awaits a decision.</Text>
+ <Field label="Additional order authorisation reference or decline reason" value={reason} onChange={setReason}/>
+ <View style={S.row}>{[['approve_diesel_difference','Approve additional litres and post delivery'],['decline_diesel_difference','Decline excess delivery']].map(([cmd,title])=><Button key={cmd} title={title} disabled={busy||reason.trim().length<3} onPress={()=>void save(cmd,{po:po.id,discrepancy:pending.id,reason},cmd==='approve_diesel_difference'?'Approved delivery posted to Diesel Received.':'Discrepancy declined. Record the quantity actually accepted.')}/>)}</View></>;
  return <><Text style={S.title}>PO-{po.id} · {order.supplier}</Text><Text>{litres(due)} outstanding · {order.funded?'Finance Aid · '+order.paper:'Cash'}</Text>
  <View style={S.row}><StockDateField label="Delivery date" value={day} onChange={setDay}/><Field label="Delivery note number" value={note} onChange={setNote}/>
  <Field numeric label="Tanker note (L)" value={qty} onChange={setQty}/><Field numeric label="Dip received (L)" value={dip} onChange={setDip}/></View>
  {po.separate&&<View style={S.row}><Select label="Transport invoice supplier" options={desk.diesel!.suppliers} value={carrier} onChange={v=>setCarrier(String(v??''))}/><Field numeric label="Agreed transport for this load ($)" value={charge} onChange={setCharge}/></View>}
- {valid&&<Text>{litres(Number(qty)-Number(dip))} delivery loss · {litres(due-Number(qty))} still due on PO · {litres(Number(dip))} to Diesel Received</Text>}
- <Button title="Accept delivery" disabled={busy||!valid||!parseJsplDateInput(day)||!note.trim()||po.separate&&(!carrier||number(charge)==null||!Number.isFinite(Number(charge))||Number(charge)<0)}
- onPress={()=>void save('diesel_accept',{po:po.id,date:parseJsplDateInput(day),ref:note.trim(),litres:Number(qty),dip:Number(dip),haulier:po.separate?Number(carrier):null,freight:po.separate?Number(charge):0},'Delivery accepted and added to Diesel Received.')}/></>;
+ {over&&<Text style={S.error}>{litres(Number(qty)-due)} L above the order. Record the discrepancy for approval.</Text>}
+ {!over&&valid&&<Text>{litres(Number(qty)-Number(dip))} delivery loss · {litres(due-Number(qty))} still due on PO · {litres(Number(dip))} to Diesel Received</Text>}
+ <Button title={over?'Record delivery discrepancy':'Accept delivery'} disabled={busy||!valid||!parseJsplDateInput(day)||!note.trim()||po.separate&&(!carrier||number(charge)==null||!Number.isFinite(Number(charge))||Number(charge)<0)}
+ onPress={()=>void save(over?'record_diesel_difference':'diesel_accept',{po:po.id,date:parseJsplDateInput(day),ref:note.trim(),litres:Number(qty),dip:Number(dip),haulier:po.separate?Number(carrier):null,freight:po.separate?Number(charge):0},over?'Discrepancy recorded. Reopen the diesel PO under Receiving to resolve it.':'Delivery accepted and added to Diesel Received.')}/></>;
 }
 export function DieselInvoice({load,kind,save,busy}:{load:DieselLoad;kind:'diesel'|'transport';save:Action;busy:boolean}){
  const costs=dieselCosts(load),transport=kind==='transport';

@@ -6,6 +6,66 @@ process.env.BUYING_TEST_URL = 'http://127.0.0.1:43731';
 process.env.BUYING_TEST_EXPORT = path.resolve(process.env.BUYING_TEST_EXPORT || 'dist');
 const {displayFixture} = require('./buying-development-browser.cjs');
 
+async function checkFit(page,label,testId='buying-grid'){
+  const table=page.getByTestId(testId).first();
+  await table.waitFor();
+  const result=await table.evaluate(el=>{
+    const parent=el.parentElement.parentElement, box=el.getBoundingClientRect();
+    const overflow=[...el.querySelectorAll('div')].filter(n=>n.clientWidth>0&&n.scrollWidth>n.clientWidth+2).map(n=>n.textContent.slice(0,32));
+    return {width:box.width, right:box.right,viewport:innerWidth,scroll:parent.scrollWidth-parent.clientWidth,overflow};
+  });
+  if(result.viewport>=800)assert(result.right<=result.viewport&&result.scroll<=1&&result.overflow.length===0,label+' '+JSON.stringify(result));
+  else assert(result.scroll>0,'Phone scroll access '+label);
+}
+async function checkJobLayout(page){
+  const field=name=>page.getByRole('textbox',{name,exact:true});
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const pick=async(name,choice)=>{await field(name).fill(choice);await click(choice);};
+  const headers=['Job Card','BO / PO','Town Order','Company','Job type','Asset / trace','Category','Supplier','Qty','Item','Unit price'];
+  await page.getByText('Starter motor',{exact:true}).waitFor();
+  assert.deepEqual(await page.getByTestId('buying-head').locator(':scope > *').allTextContents(),headers);
+  for(const width of [1440,1366,1280,1024,800,390]){
+    await page.setViewportSize({width,height:800});
+    await page.waitForTimeout(120);
+    await checkFit(page,'Job Cards');
+    if(process.env.BUYING_SCREENSHOTS)await page.screenshot({path:process.env.BUYING_SCREENSHOTS+'/jobs-'+width+'.png'});
+  }
+  await page.setViewportSize({width:1366,height:768});
+  assert((await field('Filter Status').boundingBox()).y<(await field('Filter Asset / trace').boundingBox()).y);
+  const tag=page.getByText('(Repair)',{exact:true}).first();
+  assert.equal(await tag.evaluate(n=>getComputedStyle(n).color),'rgb(220, 38, 38)');
+  await pick('Filter Item type','Repair');
+  await page.getByText('Starter motor',{exact:true}).waitFor();
+  assert.equal(await page.getByText('(Sample)',{exact:true}).count(),0);
+  await pick('Filter Status','Ready to order');
+  await field('Filter Asset / trace').click();
+  assert.equal(await page.getByRole('button',{name:'Pump B',exact:true}).count(),0);
+  await click('Tractor 42');
+  const download=page.waitForEvent('download');
+  await click('Export to Excel (.xlsx)');
+  const sheet=require('node:fs').readFileSync(await (await download).path()).toString('utf8');
+  assert(sheet.includes('JC-107-R1')&&sheet.includes('Starter motor')&&sheet.includes('Ready to order')&&!sheet.includes('JC-108-S1'));
+  await click('Print');
+  const paper=page.frameLocator('iframe[title$=" preview"]');
+  await paper.getByText('JC-107-R1',{exact:true}).waitFor();
+  assert.equal(await paper.getByText('JC-108-S1',{exact:true}).count(),0);
+  await click('Close Preview');
+  assert.equal(await field('Filter Item type').inputValue(),'Repair');
+  await click('Clear Report Filters');
+  await page.getByText('(Sample)',{exact:true}).waitFor();
+  await click('Open item Starter motor on JC-107');
+  await field('Unit price').waitFor();
+  assert.equal(await field('Unit price').inputValue(),'75');
+  await click('\u2190 Requirements');
+  await page.getByRole('checkbox',{name:'Select JC-107-R1 for BO'}).click();
+  await click('Review selected lines (1)');
+  await checkFit(page,'Review BO','entry-grid');
+  await field('Order quantity').fill('1');
+  await click('\u2190 Requirements');
+  await page.setViewportSize({width:800,height:900});
+  console.log('PASS Job Card sequence, status, sample/repair filter, editing, selection and review across laptop and phone widths');
+}
+
 async function checkListFilters(page) {
   const screens=[
     ['Job Cards','Asset / trace','Pump A','Pump B'],
@@ -16,6 +76,14 @@ async function checkListFilters(page) {
   for(const [tab,label,keep,exclude] of screens){
     await page.getByRole('tab',{name:tab,exact:true}).click();
     const filter=page.getByRole('textbox',{name:'Filter '+label,exact:true});
+    await filter.waitFor();
+    for(const width of [1366,1024,800]){
+      await page.setViewportSize({width,height:900});
+      await page.waitForTimeout(100);
+      await checkFit(page,tab);
+      if(width===1366&&process.env.BUYING_SCREENSHOTS)await page.screenshot({path:process.env.BUYING_SCREENSHOTS+'/'+tab+'-laptop.png'});
+    }
+    if(process.env.BUYING_SCREENSHOTS)await page.screenshot({path:process.env.BUYING_SCREENSHOTS+'/'+tab+'.png'});
     await filter.fill(keep);
     await page.getByRole('button',{name:keep,exact:true}).click();
     await page.getByText(keep,{exact:true}).first().waitFor();
@@ -46,7 +114,7 @@ async function check(browser, role) {
   try {
     await context.route('**/*',route=>route.abort());
     await displayFixture(context,role,lookups=>{
-      lookups.trip_advance_accounts={accounts:[{id:'usd',label:'Farm cash · USD',opening_date:'2026-01-01'}]};
+      lookups.cash_book.trips=[{id:'sample-trip',trip_number:7,trip_date:'2026-12-09',driver_name:'Test driver'}];
       lookups.outstanding_dnotes={rows:[{delivery_note:'DN-stock-A',supplier_name:'Supplier A',item_name:'Bearing A',quantity:3,owner_code:'JS',document_date:'2026-12-06'}]};
     });
     const headers = {'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
@@ -56,12 +124,19 @@ async function check(browser, role) {
       repairs:samples.map((s,i)=>({...s,id:i+1,ref:'REP-'+(i+1),stage:'At supplier'})),
       job_notes:samples.map((s,i)=>({...s,receipt:s.id,line:i+1,note:i?'DN-job-B':'DN-job-A',available:2})),
       drivers:[{id:'driver',label:'Farm driver'}],items:[],owners:[{id:'JS',label:'JS'},{id:'AO',label:'Agri Orange'}],suppliers:[],contracts:[],availability:[],moves:[]};
+    const jobs=['repair','sample'].map((kind,i)=>({
+      key:'line'+i,job_id:'job'+i,job_number:107+i,stage:i?'At supplier':'Ready to order',quantity:2,remaining:2,qty:2,source:true,
+      kind,ref:i?'JC-108-S1':'JC-107-R1',card_type:'Machinery',category_name:'Electrical parts',owner_code:'JS',
+      description:i?'Oil filter':'Starter motor',supplier_name:'Acol',supplier_id:'s1',supplier:'Acol',destination:i?'Pump B':'Tractor 42',
+      sent_on:'2026-11-12',unit_price:75,price:75,quote_ref:'Q-11',quote_work:'Rebuild starter',
+    }));
     const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
-      description:s.item,card_type:'Irrigation',category_name:'Bearings'}));
+      description:s.item,card_type:'Irrigation',category_name:'Bearings',trip:7,po:'PO-1',price:12.25})).concat(jobs);
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
     await context.route('**/*{stock-buying-development,stock-v2-demo-workflow}*',r=>new URL(r.request().url()).searchParams.has('job_requirements')
-      ? r.fulfill({headers,json:{rows:[],progress,owners:[],suppliers:[],access}}) : r.fallback());
+      ? r.fulfill({headers,json:{rows:jobs,progress,owners:desk.owners,suppliers:[{id:'s1',label:'Acol'}],access}}) : r.fallback());
     const page = await context.newPage();
+    page.setDefaultTimeout(12000);
     const faults=[];
     page.on('pageerror',e=>faults.push(e.message));
     await page.goto(process.env.BUYING_TEST_URL+'/login');
@@ -83,39 +158,13 @@ async function check(browser, role) {
       assert(bounds.at(-1).x+bounds.at(-1).w-bounds[0].x>width-72);
       assert(Math.max(...bounds.map(t=>t.w))-Math.min(...bounds.map(t=>t.w))<2);
     }
-    if(role==='admin')await checkListFilters(page);
+    if(role==='admin'){await checkJobLayout(page);await checkListFilters(page);await page.getByRole('tab',{name:'Town Trips',exact:true}).click();await page.getByRole('button',{name:'New town trip',exact:true}).waitFor();await checkFit(page,'Town Trips');}
     await page.getByRole('tab',{name:'Direct Orders',exact:true}).click();
     await page.getByRole('button',{name:'New Direct Order',exact:true}).click();
     const field=name=>page.getByRole('textbox',{name,exact:true});
     async function pick(name,option){
       await field(name).fill(option);
       await page.getByRole('button',{name:option,exact:true}).click();
-    }
-    if(role==='admin'){
-      await page.goto(process.env.BUYING_TEST_URL+'/buying?view=Town%20Trips');
-      await page.getByRole('button',{name:'New town trip',exact:true}).click();
-      await pick('Driver','Farm driver');
-      assert(await page.getByRole('button',{name:'Create town trip',exact:true}).isEnabled());
-      await page.getByLabel('Issue cash to driver',{exact:true}).click();
-      const funded=page.getByRole('button',{name:'Create trip and issue cash',exact:true});
-      assert(await funded.isDisabled());
-      await pick('Cash account','Farm cash · USD');
-      await field('Advance amount').fill('15.55');
-      assert(await funded.isEnabled());
-      const posted=page.waitForRequest(req=>req.method()==='POST'&&req.postData()?.includes('buying_trip_with_advance'));
-      await page.route('**/functions/v1/*',route=>{
-        if(route.request().method()==='POST'&&route.request().postDataJSON()?.action==='buying_trip_with_advance')
-          return route.fulfill({headers,json:{success:true,result:{id:'trip',number:1}}});
-        return route.fallback();
-      });
-      await funded.click();
-      const body=(await posted).postDataJSON();
-      assert.equal(body.payload.driver,'driver');
-      assert.deepEqual(body.payload.advance,{account_id:'usd',amount:'15.55',entry_date:body.payload.advance.entry_date});
-      assert.match(body.payload.advance.entry_date,/^\d{4}-\d{2}-\d{2}$/);
-      await page.getByText('Town trip created and cash advance recorded.',{exact:true}).waitFor();
-      await page.getByRole('tab',{name:'Direct Orders',exact:true}).click();
-      await page.getByRole('button',{name:'New Direct Order',exact:true}).click();
     }
     await pick('Order for','HS');
     await pick('Order funding','Finance Aid growing account');
@@ -162,6 +211,16 @@ async function check(browser, role) {
       const ao=await supplierCopy(2);
       assert(ao.includes('Agri Orange')&&ao.includes('Order for AO')&&!ao.includes('00A-1842'),ao);
     }
+    if(role==='admin'){
+      await page.goto(process.env.BUYING_TEST_URL+'/cashbook?view=trips');
+      await page.getByRole('button',{name:'Trip TL-7',exact:true}).waitFor();
+      await checkFit(page,'Town Trip Cash');
+      await page.goto(process.env.BUYING_TEST_URL+'/job-cards?view=new');
+      await page.getByRole('button',{name:'+ Add line',exact:true}).click();
+      await field('Category 2').waitFor();
+      await checkFit(page,'New Job Card','entry-grid');
+      console.log('PASS Town Trip Cash and multi-line Job Card entry at 800px');
+    }
     assert.deepEqual(faults,[]);
     console.log('PASS',role,'sign-in, full-width and half-width desktop buttons, Direct Order entry');
   } finally { await context.close(); }
@@ -170,4 +229,4 @@ async function check(browser, role) {
   const browser=await chromium.launch({executablePath:process.env.BUYING_TEST_BROWSER||undefined,headless:true});
   try{for(const role of ['admin','buyer','stock'])await check(browser,role);}
   finally{await browser.close();}
-})().catch(e=>{console.error(e.message);process.exitCode=1;});
+})().catch(e=>{console.error(e.stack);process.exitCode=1;});

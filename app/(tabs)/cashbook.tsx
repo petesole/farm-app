@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState} from 'react';
-import {useFocusEffect,useLocalSearchParams} from 'expo-router';
+import {router,useFocusEffect,useLocalSearchParams} from 'expo-router';
 import {ScrollView,Text,View} from 'react-native';
 import {StockV2Header} from '@/components/jspl/StockV2Header';
 import {StockLineTable} from '@/components/jspl/StockLineTable';
@@ -16,7 +16,7 @@ import {StockReport} from '@/components/jspl/StockReport';
 
 const expenseColumns=[{label:'Job Card expense',width:215,grow:2},{label:'Allocated amount',width:145,grow:1},{label:'',width:92}];
 type Account={id:string;name:string;currency:string;balance:string;active:boolean};
-type Trip={id:string;trip_number:number;trip_date:string;driver_name:string};
+type Trip={managed?:boolean;id:string;trip_number:number;trip_date:string;driver_name:string};
 type Advance={id:string;trip_id:string;account_id:string;amount:string;currency:string;outstanding:string;spend?:string;cash_returned?:string;receipt_reference?:string;settled_date?:string;
   invoices:{invoice_number:string;amount:string}[]};
 type TripInvoice={id:string;town_trip_id:string;invoice_number:string;supplier_name:string;available:string;payment_currency:string|null};
@@ -177,12 +177,12 @@ export default function CashBook(){
       <StockButton title="Create account" disabled={busy||!account.name.trim()||!openingDate||!account.opening_balance.trim()}
         onPress={()=>void save('cash_book_account',{...account,opening_date:openingDate})}/>
     </View>:tab==='trips'?<>
-      <StockReport compact title="Town Trip Cash" rows={data.trips} primaryFilter="driver" columns={[
+      <StockReport dashboard="list" compact title="Town Trip Cash" rows={data.trips} primaryFilter="driver" columns={[
         {key:'trip',title:'Trip',value:t=>'TL-'+t.trip_number,onPress:t=>{setTripFilter(t.id);setPanel('trip');setAdvance({...blankAdvance,trip_id:t.id});},exportValue:true},
         {key:'driver',title:'Driver',value:t=>t.driver_name,width:240},{key:'date',title:'Trip date',value:t=>t.trip_date},
         {key:'advance',title:'Cash advances',width:250,value:t=>data.advances.filter(a=>a.trip_id===t.id).map(a=>a.currency+' '+money(a.amount)).join(', ')},
         {key:'settlement',title:'Status',value:t=>{const list=data.advances.filter(a=>a.trip_id===t.id);return !list.length?'No advance':list.some(a=>!a.settled_date)?'To reconcile':'Reconciled';}}]}/>
-      {panel==='trip'&&<>{desk.tripCash.filter(t=>t.trip===tripFilter).map(t=><Text key={t.po}>{t.po} · {t.supplier} · {t.reference} · {t.currency} {money(t.amount)} paid{t.remaining>0?' · '+money(t.remaining)+' awaiting a receipt or invoice':''}</Text>)}<StockButton title="Close trip details" disabled={busy} onPress={()=>setPanel('')}/><View style={styles.card}>
+      {panel==='trip'&&<>{desk.tripCash.filter(t=>t.trip===tripFilter).map(t=><Text key={t.po}>{t.po} · {t.supplier} · {t.reference} · {t.currency} {money(t.amount)} paid{t.remaining>0?' · '+money(t.remaining)+' awaiting a receipt or invoice':''}</Text>)}<StockButton title="Close trip details" disabled={busy} onPress={()=>setPanel('')}/>{data.trips.find(t=>t.id===tripFilter)?.managed?<StockButton title="Open trip cash and reconciliation" onPress={()=>router.push({pathname:'/buying',params:{view:'Town Trips',trip:tripFilter}})}/>:<View style={styles.card}>
         <Text style={styles.title}>Record cash given to a driver</Text>
         <StockSelect label="Town Trip" value={advance.trip_id} options={data.trips.filter(t=>t.id===tripFilter).map(trip=>({id:trip.id,label:'Trip '+trip.trip_number+' · '+trip.driver_name}))}
           onChange={value=>setAdvance(current=>({...current,trip_id:String(value??'')}))}/>
@@ -193,12 +193,12 @@ export default function CashBook(){
         <StockDateField label="Advance date (dd/mm/yyyy)" value={advance.date} onChange={date=>setAdvance(current=>({...current,date}))}/>
         <StockButton title="Record advance" disabled={busy||!advance.trip_id||!advance.account_id||!(Number(advance.amount)>0)||!advanceDate}
           onPress={()=>void save('cash_book_trip_advance',{trip_id:advance.trip_id,account_id:advance.account_id,amount:advance.amount,entry_date:advanceDate})}/>
-      </View>
+      </View>}
       {data.advances.filter(a=>a.trip_id===tripFilter).map(record=><View key={record.id} style={styles.card}>
         <Text style={styles.title}>Trip {data.trips.find(trip=>trip.id===record.trip_id)?.trip_number} · {record.currency} {record.amount}</Text>
         {record.settled_date?<><Text style={styles.text}>Reconciled {displayJsplDate(record.settled_date)} · spent {record.spend} · returned {record.cash_returned} · {record.receipt_reference}</Text>
           {record.invoices.map(item=><Text key={item.invoice_number} style={styles.muted}>{item.invoice_number} · {record.currency} {item.amount} paid from advance</Text>)}</>
-          :settlement.advance_id===record.id?<>
+          :data.trips.find(t=>t.id===record.trip_id)?.managed?<Text>Confirm supplier payments, expenses and change on the trip return.</Text>:settlement.advance_id===record.id?<>
             <StockField label="Amount spent" value={settlement.spend} numeric onChange={spend=>setSettlement(current=>({...current,spend}))}/>
             <StockField label="Cash returned" value={settlement.cash_returned} numeric onChange={cash_returned=>setSettlement(current=>({...current,cash_returned}))}/>
             <StockField label="Receipt and return references" value={settlement.receipt_reference} onChange={receipt_reference=>setSettlement(current=>({...current,receipt_reference}))}/>
