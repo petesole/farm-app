@@ -89,6 +89,11 @@ export default function JobRequirements({home=false,embedded=false,availability=
   {key:'quantity',title:'Qty',kind:'number',value:r=>Number(r.qty)},
   {key:'item',title:'Item',value:r=>r.description},
   {key:'price',title:'Unit price',value:r=>r.price==null?'':Number(r.price).toFixed(2)},
+  {key:'total_cost',title:'Total cost',kind:'number',decimals:2,totalTitle:'Priced total',filterable:false,value:r=>{
+   if(r.price==null)return '';
+   const cents=Number((Number(r.qty)*Number(r.price)*100).toPrecision(15));
+   return Math.round(cents)/100;
+  }},
   {key:'stage',title:'Status',value:r=>r.stage},
   {key:'kind',title:'Item type',value:r=>itemType(r.requirement?.kind??r.kind)},
   {key:'ref',title:'Sample / repair reference',value:r=>r.ref??''},
@@ -150,7 +155,7 @@ export default function JobRequirements({home=false,embedded=false,availability=
   {buy&&scope==='outstanding'?<Button dense title={'Review selected lines ('+chosen.length+')'} disabled={!chosen.length} onPress={()=>{setDate(today());setReview(true)}}/>:null}
  </View>
  {buy&&scope==='outstanding'&&<Text style={S.muted}>Tick lines for a BO. Select an underlined item to edit its supplier or price.</Text>}
- <StockReport dashboard="jobs" primaryFilter="destination" key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity']} rows={params.job&&!linkedJob?[]:portions} renderCell={(p,c)=>{
+ <StockReport dashboard="jobs" primaryFilter="destination" key={params.job||'all'} initialFilters={linkedJob?{card:'JC-'+linkedJob.job_number}:undefined} title={scope==='received'?'Received Job Card items':'Outstanding Job Card items'} columns={columns} measures={['quantity','total_cost']} rows={params.job&&!linkedJob?[]:portions} renderCell={(p,c)=>{
   const r=p.requirement;
   if(c.key==='card'&&buy&&scope==='outstanding'&&p.source&&r&&canOrder(r))return <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:4}}>
    <Pressable accessibilityRole="checkbox" accessibilityLabel={'Select '+(r.ref??r.description)+' for BO'} accessibilityState={{checked:!!selected[r.key]}} onPress={()=>toggle(r)} hitSlop={3}><Text style={S.title}>{selected[r.key]?'\u2611':'\u2610'}</Text></Pressable>
