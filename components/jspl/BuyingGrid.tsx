@@ -1,11 +1,11 @@
 import {ReactNode,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {Platform,Pressable,ScrollView,StyleSheet,Text,useWindowDimensions,View} from 'react-native';
 import {jsplColors as C} from '@/constants/jspl-design';
 import {ReportColumn,reportFilterColumns,reportValue} from '@/utils/stock-report';
 
 // Stack related values inside a cell. The underlying columns stay separate for filters, print and Excel.
 const layouts = {
-  jobs: ['card stage','po','trip','company','type','destination','category','supplier','quantity','item kind ref','price','date invoice'],
+  jobs: ['card stage','po','trip','company','type','destination','category','supplier','quantity','item kind ref','price','total_cost','date invoice'],
   orders: ['job','number','owner funding','destination','supplier requisition','qty','item kind','price','balance','awaiting','state'],
   purchases: ['job','reference bo','trip','owner','destination','supplier requisition','qty','item kind','price','received released','paid terms','collection'],
   repairs: ['job','ref','asset','supplier','item','status'],
@@ -22,12 +22,15 @@ const weights:Record<string,number>={
 };
 const numeric=new Set(['qty','quantity','price','balance','awaiting','received','paid','released','request','reserved','stock','issued','dip','tanker','loss','rate','freight','cost']);
 const firstFilters=['stage','state','status','collection','settlement','valuation'];
+const jobWidths:Record<string,number>={card:108,po:80,trip:77,company:62,type:80,destination:105,category:145,supplier:108,quantity:48,item:195,price:76,total_cost:82,date:100};
 export function BuyingGrid<Row>({layout,rows,columns,filters,primaryFilter,selector,toolbar,summary,decimals,renderCell,highlightRow}:{
   layout:BuyingLayout; rows:Row[]; columns:ReportColumn<Row>[]; filters:Record<string,string>; primaryFilter?:string;
   selector:(column:ReportColumn<Row>,label:string)=>ReactNode; toolbar:ReactNode; summary:string; decimals:number;
   renderCell?:(row:Row,column:ReportColumn<Row>)=>ReactNode; highlightRow?:(row:Row)=>boolean;
 }){
   const [more,setMore]=useState(false);
+  const {width}=useWindowDimensions();
+  const compactJobs=layout==='jobs'&&Platform.OS==='web'&&width>=800;
   const byKey=new Map(columns.map(c=>[c.key,c]));
   const groups=layouts[layout].map(keys=>keys.split(' ').flatMap(k=>byKey.get(k)??[])).filter(group=>group.length);
   const used=new Set(groups.flat());
@@ -43,16 +46,16 @@ export function BuyingGrid<Row>({layout,rows,columns,filters,primaryFilter,selec
     return <View key={c.key} style={c===status||c===primary?undefined:s.filter}>{selector(c,'Filter '+label)}</View>;
   }
   function cellStyle(c:ReportColumn<Row>){
-    return [s.cell,{flexGrow:weights[c.key]??c.width??130}];
+    return [s.cell,compactJobs&&s.jobCell,{flexGrow:(layout==='jobs'?jobWidths[c.key]:undefined)??weights[c.key]??c.width??130}];
   }
   function value(row:Row,c:ReportColumn<Row>,secondary:boolean){
     const custom=renderCell?.(row,c);
     if(custom!==undefined)return custom;
     const raw=reportValue(row,c);
     if(raw===''||raw==='-'||raw==null)return secondary?null:<Text style={s.sub}>—</Text>;
-    const amount=typeof raw==='number'?raw.toLocaleString('en-GB',{maximumFractionDigits:decimals,minimumFractionDigits:c.key==='price'||c.key==='paid'?2:0}):String(raw);
+    const amount=typeof raw==='number'?raw.toLocaleString('en-GB',{maximumFractionDigits:c.decimals??decimals,minimumFractionDigits:c.decimals??(c.key==='price'||c.key==='paid'?2:0)}):String(raw);
     if(c.key==='kind')return raw==='Part'?null:<Text style={s.kind}>({amount})</Text>;
-    if(c.onPress)return <Pressable accessibilityRole="button" accessibilityLabel={c.title+' '+String(raw)} onPress={()=>c.onPress?.(row)}><Text style={s.link}>{amount}</Text></Pressable>;
+    if(c.onPress)return <Pressable accessibilityRole="button" accessibilityLabel={c.title+' '+String(raw)} onPress={()=>c.onPress?.(row)}><Text style={[s.link,compactJobs&&s.jobLink]}>{amount}</Text></Pressable>;
     const prefix=secondary&&!['stage','ref','bo','funding'].includes(c.key)?c.title+'  ':'';
     return <Text style={[secondary?s.sub:s.text,(numeric.has(c.key)||c.kind==='number')&&s.right,
       (c===status||c.key==='stage')&&s.status]}>{prefix}{prefix?<Text>{amount}</Text>:amount}</Text>;
@@ -74,12 +77,12 @@ export function BuyingGrid<Row>({layout,rows,columns,filters,primaryFilter,selec
     <Text style={s.summary}>{summary}</Text>
     <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={[s.scroll,{minWidth:Math.min(690,groups.length*84)}]}>
       <View testID="buying-grid" style={s.table}>
-        <View testID="buying-head" style={[s.row,s.head]}>
+        <View testID="buying-head" style={[s.row,s.head,compactJobs&&s.jobHead]}>
           {groups.map(([c])=><View key={c.key} style={cellStyle(c)}>
             <Text style={[s.heading,(numeric.has(c.key)||c.kind==='number')&&s.right]}>{c.title}</Text>
           </View>)}
         </View>
-        {rows.map((row,i)=><View testID="buying-row" key={i} style={[s.row,{backgroundColor:highlightRow?.(row)?C.dangerTint:i%2?C.background:C.surface}]}>
+        {rows.map((row,i)=><View testID="buying-row" key={i} style={[s.row,compactJobs&&s.jobRow,{backgroundColor:highlightRow?.(row)?C.dangerTint:i%2?C.background:C.surface}]}>
           {groups.map(group=><View key={group[0].key} style={cellStyle(group[0])}>
             {group.map((c,j)=>{const content=value(row,c,j>0);return content==null?null:<View key={c.key}>{content}</View>})}
           </View>)}
@@ -99,6 +102,7 @@ const s=StyleSheet.create({
   row:{flexDirection:'row',alignItems:'center',minHeight:43,borderBottomWidth:1,borderColor:C.border},
   head:{backgroundColor:C.primaryDark,minHeight:38},heading:{fontWeight:'700',color:C.surface,fontSize:13},
   cell:{flexBasis:0,minWidth:0,paddingHorizontal:4,paddingVertical:5,gap:2},
+  jobCell:{paddingHorizontal:3,paddingVertical:2,gap:0},jobHead:{minHeight:30},jobRow:{minHeight:35},jobLink:{paddingVertical:0,lineHeight:17},
   text:{color:C.text,fontSize:14},sub:{fontSize:12,color:C.textSecondary},status:{fontWeight:'600',color:C.primaryDark},
   link:{fontSize:14,fontWeight:'700',color:C.primary,textDecorationLine:'underline',paddingVertical:2},
   kind:{color:C.danger,fontWeight:'700',fontSize:13},right:{textAlign:'right',fontVariant:['tabular-nums']},

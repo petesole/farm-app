@@ -16,7 +16,11 @@ export function StockReport<Row>({dashboard,title,rows,columns,initialFilters,pr
  useEffect(()=>{onPrimaryFilterChange?.(primaryValue)},[primaryValue,onPrimaryFilterChange]);
  useEffect(()=>{onVisibleRowsChange?.(visible)},[visible,onVisibleRowsChange]);
  const totals=reportTotals(visible,columns,measures,groupKey);
- const summary=visible.length+' rows'+(measures.length?totals.map(t=>' · '+t.group+' '+measures.map(k=>columns.find(c=>c.key===k)!.title+': '+t.totals[k].toLocaleString('en-GB',{minimumFractionDigits:decimals,maximumFractionDigits:decimals})).join(' · ')).join(''):'');
+ const summary=visible.length+' rows'+(measures.length?totals.map(t=>' · '+t.group+' '+measures.map(k=>{
+   const column=columns.find(c=>c.key===k)!;
+   const digits=column.decimals??decimals;
+   return (column.totalTitle??column.title)+': '+t.totals[k].toLocaleString('en-GB',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+ }).join(' · ')).join(''):'');
  const data=visible.map(r=>Object.fromEntries(columns.map(c=>[c.key,reportValue(r,c)])));
  const totalRows=measures.length?totals.map(t=>{const row:Record<string,unknown>={[columns[0].key]:'Total'+(t.group?' · '+t.group:'')};for(const k of measures)row[k]=t.totals[k];return row}):[];
  const exportColumns=columns.filter(c=>!c.onPress||c.exportValue);

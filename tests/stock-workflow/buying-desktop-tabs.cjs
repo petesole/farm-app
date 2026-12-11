@@ -21,7 +21,7 @@ async function checkJobLayout(page){
   const field=name=>page.getByRole('textbox',{name,exact:true});
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   const pick=async(name,choice)=>{await field(name).fill(choice);await click(choice);};
-  const headers=['Job Card','BO / PO','Town Order','Company','Job type','Asset / trace','Category','Supplier','Qty','Item','Unit price'];
+  const headers=['Job Card','BO / PO','Town Order','Company','Job type','Asset / trace','Category','Supplier','Qty','Item','Unit price','Total cost'];
   await page.getByText('Starter motor',{exact:true}).waitFor();
   assert.deepEqual(await page.getByTestId('buying-head').locator(':scope > *').allTextContents(),headers);
   for(const width of [1440,1366,1280,1024,800,390]){
@@ -31,6 +31,18 @@ async function checkJobLayout(page){
     if(process.env.BUYING_SCREENSHOTS)await page.screenshot({path:process.env.BUYING_SCREENSHOTS+'/jobs-'+width+'.png'});
   }
   await page.setViewportSize({width:1366,height:768});
+  const rowFor=item=>page.getByTestId('buying-row').filter({has:page.getByText(item,{exact:true})});
+  const cost=item=>rowFor(item).locator(':scope > *').nth(headers.indexOf('Total cost'));
+  for(const [item,expected] of [['Pens -Red','10.00'],['Pens -Blue','10.00'],['Bond Paper','25.00'],['Pens - Black','10.00'],['150mm Rubber Gasket','40.00'],['Brake Drum','88.00'],['Bearing','68.00'],['Awaiting quote','\u2014'],['No charge','0.00'],['Part box','3.38']]){
+    assert.equal(await cost(item).innerText(),expected,item);
+  }
+  const rowHeight=(await rowFor('Bond Paper').boundingBox()).height;
+  assert(rowHeight<=42,'Stationery row height at 1366px: '+rowHeight);
+  await pick('Filter Job Card / BO / PO','JC-145');
+  assert.equal(await page.getByTestId('buying-row').count(),4);
+  await page.getByText(/Priced total: 55\.00/).waitFor();
+  if(process.env.BUYING_SCREENSHOTS)await page.getByTestId('buying-grid').screenshot({path:path.join(process.env.BUYING_SCREENSHOTS,'job-card-cost-1366.png')});
+  await click('Clear Report Filters');
   assert((await field('Filter Status').boundingBox()).y<(await field('Filter Asset / trace').boundingBox()).y);
   const tag=page.getByText('(Repair)',{exact:true}).first();
   assert.equal(await tag.evaluate(n=>getComputedStyle(n).color),'rgb(220, 38, 38)');
@@ -44,10 +56,13 @@ async function checkJobLayout(page){
   const download=page.waitForEvent('download');
   await click('Export to Excel (.xlsx)');
   const sheet=require('node:fs').readFileSync(await (await download).path()).toString('utf8');
+  assert(sheet.includes('Total cost')&&sheet.includes('<v>150</v>'));
   assert(sheet.includes('JC-107-R1')&&sheet.includes('Starter motor')&&sheet.includes('Ready to order')&&!sheet.includes('JC-108-S1'));
   await click('Print');
   const paper=page.frameLocator('iframe[title$=" preview"]');
   await paper.getByText('JC-107-R1',{exact:true}).waitFor();
+  await paper.getByRole('columnheader',{name:'Total cost'}).waitFor();
+  await paper.getByRole('cell',{name:'150.00',exact:true}).waitFor();
   assert.equal(await paper.getByText('JC-108-S1',{exact:true}).count(),0);
   await click('Close Preview');
   assert.equal(await field('Filter Item type').inputValue(),'Repair');
@@ -132,6 +147,15 @@ async function check(browser, role) {
     }));
     const progress=samples.map(s=>({...s,key:s.id,job_id:s.id,stage:'Awaiting Order',qty:2,source:false,
       description:s.item,card_type:'Irrigation',category_name:'Bearings',trip:7,po:'PO-1',price:12.25})).concat(jobs);
+    const exampleLines=[
+      [145,'PO-144','Pens -Red',10,1],[145,'PO-144','Pens -Blue',10,1],[145,'PO-144','Bond Paper',5,5],[145,'PO-144','Pens - Black',10,1],
+      [144,'BO-235','150mm Rubber Gasket',2,20],[57,'PO-59','Brake Drum',4,22],[22,'Request 100','Bearing',2,34],
+      [109,null,'Awaiting quote',1,null],[110,null,'No charge',1,0],[111,null,'Part box',1.5,2.25],
+    ];
+    for(const [job_number,po,description,qty,price] of exampleLines){
+      progress.push({key:description,job_id:'job-'+job_number,job_number,po,description,qty,price,kind:'part',source:false,stage:'Awaiting Order',
+        card_type:'general',category_name:'Stationery',owner_code:'JS',destination:'ADMINHS',supplier:'Aims'});
+    }
     await context.route('**/rest/v1/rpc/jspl_buying_desk',r=>r.fulfill({headers,json:desk}));
     await context.route('**/*{stock-buying-development,stock-v2-demo-workflow}*',r=>new URL(r.request().url()).searchParams.has('job_requirements')
       ? r.fulfill({headers,json:{rows:jobs,progress,owners:desk.owners,suppliers:[{id:'s1',label:'Acol'}],access}}) : r.fallback());
