@@ -137,6 +137,7 @@ assert.equal(Number(await one('select balance from cash_book.account_balance whe
 console.log('PASS 5 · Medical Aid cash PO, receipt and USD 35 reconciled, zero inventory, final cash USD 354');
 
 if(process.env.BUYING_TEST_EXPORT)await require('./buying-workflow-ui.cjs')(db,admin,buyer,day);
+await require('./trip-create-advance.cjs')(db,admin,api(admin),api(buyer));
 }finally{await db.close()}}
 module.exports={testBuyingScenarios:run};
 if(require.main===module)run().catch(e=>{console.error(e.stack,e.cause?.where||e.where||'',e.cause?.detail||e.detail||'');process.exitCode=1});
