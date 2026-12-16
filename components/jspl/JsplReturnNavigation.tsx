@@ -8,19 +8,22 @@ export function JsplReturnNavigation(){
   const params=useLocalSearchParams<{kind?:string}>();
   const path=pathname.toLowerCase();
   if(!path || path==="/" || path.startsWith("/login") || path.startsWith("/pending-access") || path.startsWith("/modal"))return null;
+  if(path.startsWith("/sprayer"))return null;
+  if(path==="/stock" || path.endsWith("/irrigation_main_dashboard") || path.includes("/home/irrigation/"))return null;
+  // Labour screens provide exactly one local top-right return button.
+  if(path==="/labour" || path.startsWith("/labour-"))return null;
+  // Rainfall screens supply their own return control.
   if(path.includes("/rainfall/") || path==="/rainfall-entry")return null;
   // Stock screens supply their own single return control.
   if(path==="/stock" || path.endsWith("/stock-test") || path.includes("stock-v2-"))return null;
   // These workflows provide their own return button to the originating list or dashboard.
   if(/^\/(buying|cashbook|stock-dashboard|stock-direct-order|direct-issue|spray|job-cards|job-order-receiving|job-requirements|town-trips|outstanding-issues|diesel-costs|labour-payments|labour-payment-admin|labour-payment-history|weighbridge-market-accounts)$/.test(path))return null;
-  // Promoted irrigation screens provide their own single branded return control.
-  if(path.endsWith('/irrigation_main_dashboard')||path.includes('/home/irrigation/'))return null;
-  if(path==='/labour'||path==='/labour-reports'||path==='/labour-date-report')return null;
+  if(["/home/labour_v2","/home/field-master-dashboard","/home/tracecode-edit","/home/field-edit"].some(route=>path.includes(route)))return null;
   if(["/companies","/vehicle-management","/vehicle-detail","/vehicle-types","/vehicle-type-edit"].includes(path))return null;
   const isMain=path.endsWith("/main-dashboard") || path.endsWith("/field-dashboard") || path==="/fuel" || path.endsWith("/fuel") || path==="/weighbridge" || path.endsWith("/wb-admin");
   if(isMain)return null;
-  let label="Main";
-  let target="/(tabs)/main-dashboard";
+  let label="";
+  let target="";
   if(path.startsWith("/weighbridge-")||path.includes("/wheat-storage-classification")){
     label="Weighbridge";target="/weighbridge";
   }else if(path.includes("vehicle-detail")){
@@ -41,12 +44,11 @@ export function JsplReturnNavigation(){
     label="Fuel";target="/(tabs)/fuel";
   }else if(path.includes("irrigation")){
     label="Irrigation";target="/(tabs)/irrigation_main_dashboard";
-  }else if(path.includes("scouting")){
-    label="Main";target="/(tabs)/main-dashboard";
   }else if(path.includes("control-panel")){
     label="Main";target="/(tabs)/main-dashboard";
   }
-  return <View style={{backgroundColor:"#103D2B",paddingHorizontal:18,paddingVertical:9,flexDirection:"row",alignItems:"center",justifyContent:"flex-start"}}>
+  if(!target)return null;
+  return <View pointerEvents="box-none" style={{position:"absolute",top:12,right:16,zIndex:1000,elevation:12,alignItems:"flex-end"}}>
     <Pressable accessibilityRole="button" onPress={()=>router.replace(target as any)} style={{borderWidth:1,borderColor:"#95BEA0",borderRadius:7,paddingHorizontal:16,paddingVertical:7}}>
       <Text style={{color:"#FFFFFF",fontSize:15,fontWeight:"700"}}>{"← "+label}</Text>
     </Pressable>

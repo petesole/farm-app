@@ -39,6 +39,7 @@ export default function JobsAppUpdateScreen(){
  }
  if(allowed===null)return <View style={s.center}><ActivityIndicator/></View>;
  if(!allowed)return <Redirect href="/login"/>;
+ if(plan?.tractorProgramme)return <Redirect href={{pathname:"/(tabs)/tractor-operations" as never,params:{week}}}/>;
  if(!plan)return <ScrollView contentContainerStyle={s.page}><JsplModuleHeader title="Update Job" backLabel="Jobs App" backHref="/(tabs)/jobs-app"/><Text style={s.error}>This job is not cached on this phone. Connect to Wi-Fi and refresh the weekly job list.</Text></ScrollView>;
  return <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
   <JsplModuleHeader title="Update Job" backLabel="Jobs App" backHref="/(tabs)/jobs-app"/>

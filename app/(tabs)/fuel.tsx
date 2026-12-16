@@ -278,6 +278,8 @@ export default function FuelScreen() {
 
         <JsplDashboardButton title="Fuel Issue" onPress={() => router.push("/(tabs)/home/fuel_issue")} />
 
+        {(isAdmin || roleName==="manager") &&
+          <JsplDashboardButton title="Tractor Operations" onPress={() => router.push({pathname:"/(tabs)/tractor-operations" as never,params:{entry:"management"}})} />}
         <JsplDashboardButton title="Fuel Received" onPress={() => router.push("/(tabs)/home/fuel_received")} />
         <JsplDashboardButton title="Monthly Received" onPress={() => router.push("/(tabs)/home/fuel_received_monthly")} />
 

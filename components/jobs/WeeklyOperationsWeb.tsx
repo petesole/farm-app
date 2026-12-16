@@ -8,9 +8,11 @@ type Props = {
   entries: ProgressEntry[];
   weekLabel: string;
   currentWeek: boolean;
+  fuelPanel?: ReactNode;
   changeWeek: (offset: number) => void;
+  openTractors: () => void;
   openHistory: () => void;
-  updateJob: (jobId: string) => void;
+  updateJob: (jobId: string, assign?:boolean) => void;
   exportExcel: () => void;
   manageUsers?: () => void;
   filters: ReactNode;
@@ -72,6 +74,7 @@ export function WeeklyOperationsWeb(props: Props) {
         {!props.currentWeek && <button className="ops-controls ops-link" onClick={() => props.changeWeek(0)}>Current week</button>}
       </div>
       <div className="ops-group ops-controls">
+        <button className="ops-primary" onClick={props.openTractors}>Plan tractor jobs</button>
         <button onClick={props.openHistory}>Week history</button>
         <button onClick={() => window.print()}>Print</button>
         <button onClick={props.exportExcel}>Export to Excel</button>
@@ -85,8 +88,10 @@ export function WeeklyOperationsWeb(props: Props) {
       <span><strong>Planned</strong> {number(report.plan)} ha · {number(report.hours)} h</span>
       <span><strong>Done</strong> {number(report.done)} ha · {number(report.doneHours)} h</span>
       <span><strong>Balance</strong> {number(report.balance)} ha · {number(report.remainingHours)} h</span>
+
       <small>{report.rows.length} jobs · {number(fuel)} L fuel · {Math.round(report.progress ?? 0)}% done{report.unknownHours > 0 && ` · ${report.unknownHours} without a machine rate`}</small>
     </div>
+    {props.fuelPanel}
     <div className="ops-table-box">
       <table aria-label="Weekly jobs" aria-busy={props.loading}>
         <thead><tr>
@@ -108,6 +113,10 @@ export function WeeklyOperationsWeb(props: Props) {
               <td className="ops-number">{number(row.plan)}</td><td className="ops-number">{number(row.done)}</td>
               <td className="ops-number">{number(row.balance)}</td><td className="ops-number">{row.plannedHours === null ? "—" : number(row.plannedHours)}</td>
               <td className="ops-action">{row.completed ? "Completed" : row.plan <= 0 ? "No hectares left" :
+                row.tractorProgramme ? <div><div>{row.assignments?.join(", ") || "Not assigned"}</div>
+                  {!!row.assignments?.length && <button onClick={()=>props.updateJob(row.id)}>Update progress</button>}
+                  {(row.unassignedHa??0)>0 && <button onClick={()=>props.updateJob(row.id,true)}>Assign tractor · {number(row.unassignedHa??0)} ha</button>}
+                </div> :
                 <button className="ops-primary" aria-label={`Update job: ${row.job}, ${row.trace}`} onClick={() => props.updateJob(row.id)}>Update job</button>}</td>
             </tr>;
           })}

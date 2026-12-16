@@ -17,8 +17,8 @@ const monday=(value:string)=>{const d=new Date(value+"T00:00:00");d.setDate(d.ge
 const shiftWeek=(value:string,days:number)=>{const d=new Date(value+"T12:00:00");d.setDate(d.getDate()+days);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
 const fmt=(value:number,dp=1)=>Number(value||0).toLocaleString(undefined,{minimumFractionDigits:dp,maximumFractionDigits:dp});
 const labelButton={borderWidth:1,borderColor:C.border,borderRadius:R.md,paddingHorizontal:S.md,paddingVertical:S.sm,backgroundColor:C.surface};
-type Filters={crop:string;trace:string;job:string;hectares:string};
-const emptyFilters=():Filters=>({crop:"all",trace:"all",job:"all",hectares:"all"});
+type Filters={assignment:string;crop:string;trace:string;job:string;hectares:string};
+const emptyFilters=():Filters=>({assignment:"all",crop:"all",trace:"all",job:"all",hectares:"all"});
 
 export default function JobsAppScreen(){
  const [allowed,setAllowed]=useState<boolean|null>(null);
@@ -60,7 +60,9 @@ export default function JobsAppScreen(){
 
  const data=store.weeks[week]??{jobs:[],progress:[]};
  const jobs=data.jobs as PlannedJob[],entries=data.progress as ProgressEntry[];
- const matching=(skip:keyof Filters|null=null)=>jobs.filter(j=>
+ const assignmentMatches=(j:PlannedJob)=>filters.assignment==="all" ||
+   (filters.assignment==="assigned" ? Boolean(j.assignments?.length) : (j.unassignedHa??0)>0);
+ const matching=(skip:keyof Filters|null=null)=>jobs.filter(j=>assignmentMatches(j) &&
   (skip==="crop"||filters.crop==="all"||j.crop===filters.crop)&&
   (skip==="trace"||filters.trace==="all"||j.trace===filters.trace)&&
   (skip==="job"||filters.job==="all"||j.job===filters.job)&&
@@ -77,17 +79,38 @@ export default function JobsAppScreen(){
   };
   setFilters(current=>{
    let changed=false;const next={...current};
-   (Object.keys(allowedValues) as (keyof Filters)[]).forEach(key=>{
+   (Object.keys(allowedValues) as (keyof typeof allowedValues)[]).forEach(key=>{
     if(next[key]!=="all"&&!allowedValues[key].has(next[key])){next[key]="all";changed=true;}
    });
    return changed?next:current;
   });
  },[jobs,filters]);
- const report=useMemo(()=>summarizeJobs(jobs,entries,week,{
+ const report=useMemo(()=>summarizeJobs(jobs.filter(assignmentMatches),entries,week,{
   crop:filters.crop==="all"?undefined:filters.crop,trace:filters.trace==="all"?undefined:filters.trace,
   job:filters.job==="all"?undefined:filters.job,hectares:filters.hectares==="all"?undefined:filters.hectares
  }),[jobs,entries,week,filters]);
+ const visibleIds=new Set(report.rows.map(row=>row.id));
+ const measured=(data.tractorFuel??[]).filter(row=>visibleIds.has(row.jobKey) && row.totalSaving!==null);
+ const budget=measured.reduce((sum,row)=>sum+row.earnedWork+row.earnedTravel,0);
+ const used=measured.reduce((sum,row)=>sum+(row.workingUsed??0)+(row.travelUsed??0),0);
+ const fuelMetrics=[
+  ["Budget for work done",budget],["Estimated used",used],
+  ["Working fuel saving",measured.reduce((sum,row)=>sum+(row.workingSaving??0),0)],
+  ["Travel fuel saving",measured.reduce((sum,row)=>sum+(row.travelSaving??0),0)],
+  ["Estimated tractor fuel saving",budget-used]
+ ] as const;
+ const fuelPanel=<View style={s.metrics}>{fuelMetrics.map(([label,value],index)=>
+   <View key={label} style={s.metric}><Text style={s.metricLabel}>{label}</Text>
+    <Text style={[s.metricValue,index>=2 && measured.length>0 ? {color:value<0?C.danger:C.primary}:{}]}>
+     {measured.length ? fmt(value)+" L" : "—"}</Text>
+    {index===4 && budget>0 && <Text style={s.metricDetail}>{fmt(100*(budget-used)/budget)}% of budget</Text>}
+   </View>)}</View>;
  const weekLabel=displayJsplDate(week)+" – "+displayJsplDate(shiftWeek(week,6));
+ function updateJob(jobId:string,assign=false) {
+  if(jobs.find(job=>job.id===jobId)?.tractorProgramme) {
+    router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week,jobId,entry:assign?"assign":"assigned"}});
+  } else router.push({pathname:"/(tabs)/jobs-app-update",params:{job:jobId,week}});
+ }
  function setFilter(key:keyof Filters,value:string){setFilters(old=>({...old,[key]:value}));}
  function exportExcel(){
   if(Platform.OS!=="web"){Alert.alert("Excel export","Open the Jobs App on the web app to download the filtered .xlsx report.");return;}
@@ -107,6 +130,8 @@ export default function JobsAppScreen(){
 
  const web = Platform.OS === "web";
  const commonFilters = <>
+      <JsplSearchCombo label="Assignment" hideLabel={web} compactWeb={web} placeholder="All assignments" selector="product" value={web && filters.assignment==="all" ? null : filters.assignment} onChange={v=>setFilter("assignment",String(v??"all"))}
+       options={[{id:"all",label:"All jobs"},{id:"assigned",label:"Assigned"},{id:"unassigned",label:"Not assigned"}]}/>
       <JsplSearchCombo label="Crop" hideLabel={web} compactWeb={web} selector="crop" includeInactive value={web && filters.crop==="all" ? null : filters.crop} onChange={v=>setFilter("crop",String(v??"all"))} options={options(cropOptions,"All crops")} placeholder={web ? "All crops" : "Choose crop"}/>
       <JsplSearchCombo label="Trace code" hideLabel={web} compactWeb={web} selector="trace" includeInactive value={web && filters.trace==="all" ? null : filters.trace} onChange={v=>setFilter("trace",String(v??"all"))} options={options(traceOptions,"All trace codes")} placeholder={web ? "All trace codes" : "Choose trace code"}/>
       <JsplSearchCombo label="Job" hideLabel={web} compactWeb={web} selector="product" value={web && filters.job==="all" ? null : filters.job} onChange={v=>setFilter("job",String(v??"all"))} options={options(jobOptions,"All jobs")} placeholder={web ? "All jobs" : "Choose job"}/>
@@ -115,9 +140,9 @@ export default function JobsAppScreen(){
  if (web && !history) {
    return <ScrollView contentContainerStyle={s.page}>
      <JsplModuleHeader title="Operations" showMain={isAdmin}/>
-     <WeeklyOperationsWeb report={report} entries={entries} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
+     <WeeklyOperationsWeb openTractors={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{week,entry:"planning"}})} report={report} entries={entries} fuelPanel={fuelPanel} weekLabel={weekLabel} currentWeek={week===monday(isoToday())}
        changeWeek={offset=>{setWeek(value=>offset ? shiftWeek(value,offset) : monday(isoToday()));setFilters(emptyFilters());}}
-       openHistory={()=>setHistory(true)} updateJob={job=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job,week}})}
+       openHistory={()=>setHistory(true)} updateJob={updateJob}
        exportExcel={exportExcel} manageUsers={isAdmin ? ()=>router.push("/(tabs)/jobs-app-staff") : undefined}
        filters={commonFilters} clearFilters={Object.values(filters).some(value=>value!=="all") ? ()=>setFilters(emptyFilters()) : undefined}
        connected={connected} loading={loading} message={message} emptyMessage={emptyMessage} refresh={()=>void load()}/>
@@ -126,6 +151,7 @@ export default function JobsAppScreen(){
 
  return <ScrollView contentContainerStyle={s.page}>
   <JsplModuleHeader title={web ? "Operations" : "Jobs App"} showMain={isAdmin}/>
+  <Pressable onPress={()=>router.push({pathname:"/(tabs)/tractor-operations" as never,params:{entry:"planning"}})} style={s.action}><Text style={s.actionText}>Tractor operations</Text></Pressable>
   <View style={s.titleRow}><View><Text style={s.title}>Weekly jobs</Text><Text style={s.sub}>Weekly operations and machine hours</Text></View>
    <Pressable onPress={()=>setHistory(v=>!v)} style={s.action}><Text style={s.actionText}>{history?"Back to jobs":"Week history"}</Text></Pressable>
   </View>
@@ -158,7 +184,9 @@ export default function JobsAppScreen(){
       <Metric label="Plan" value={fmt(report.plan)+" ha"} detail={fmt(report.hours)+" machine hours"}/>
       <Metric label="Completed" value={fmt(report.done)+" ha"} detail={fmt(report.doneHours)+" machine hours"}/>
       <Metric label="Balance" value={fmt(report.balance)+" ha"} detail={fmt(report.remainingHours)+" machine hours"}/>
+
     </View>
+    {fuelPanel}
     <View style={s.reportActions}>
       <Pressable onPress={printReport} style={s.action}><Text style={s.actionText}>Print</Text></Pressable>
       <Pressable onPress={exportExcel} style={s.primaryAction}><Text style={s.primaryActionText}>Export to Excel</Text></Pressable>
@@ -172,7 +200,10 @@ export default function JobsAppScreen(){
       <View style={s.jobStats}><Text style={s.statText}>Machine hours {row.plannedHours===null?"Not set":fmt(row.plannedHours)+" plan · "+fmt(row.doneHours??0)+" done · "+fmt(Math.max(0,(row.plannedHours??0)-(row.doneHours??0)))+" left"}</Text><Text style={s.statText}>Fuel plan {fmt(row.fuelPlanned??0)} L</Text></View>
       <ProgressHistory jobId={row.id} entries={entries}/>
       {row.plan<=0?<Text style={s.hint}>No hectares remaining to report for this selected operation.</Text>:row.completed?<Text style={s.hint}>Latest report {displayJsplDate(entries.filter(e=>e.jobId===row.id).map(e=>e.date).sort().slice(-1)[0]??week)}</Text>:
-       <Pressable onPress={()=>router.push({pathname:"/(tabs)/jobs-app-update",params:{job:row.id,week}})} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
+       row.tractorProgramme ? <View><Text>{row.assignments?.join(", ") || "Not assigned"}</Text>
+       {!!row.assignments?.length && <Pressable onPress={()=>updateJob(row.id)} style={s.update}><Text style={s.updateText}>Update progress</Text></Pressable>}
+       {(row.unassignedHa??0)>0 && <Pressable onPress={()=>updateJob(row.id,true)} style={s.update}><Text style={s.updateText}>Assign tractor · {fmt(row.unassignedHa??0)} ha</Text></Pressable>}</View> :
+       <Pressable onPress={()=>updateJob(row.id)} style={s.update}><Text style={s.updateText}>Update job</Text></Pressable>}
     </View>)}
     {!loading&&!report.rows.length&&<View style={s.card}><Text style={s.hint}>{emptyMessage}</Text></View>}
    </>}
