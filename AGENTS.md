@@ -1,5 +1,11 @@
 # JSPL Farm ERP — Compulsory Development Agent Rules
 
+## Only Main may publish to production
+
+- Never publish to production from `development`, another branch, or an unverified local build. Development is for testing only.
+- Before publishing web, Android or OTA updates, verify the approved changes are on GitHub `main`. Build from a clean `main` checkout at the current GitHub `main` commit. Verify that commit again before publishing. Stop if verification fails.
+- Keep automatic Main → Development sync. Only promote approved changes to Main.
+
 **Authority and scope:** These rules apply to every module, screen, workflow, branch, and coding agent working on the JSPL Farm ERP (Expo/React Native/TypeScript and Supabase), including Stock V2, Labour V2, Fuel, Weighbridge, Irrigation, Trace, and future integrations. Follow them without repeated reminders. Preserve existing working business rules and data. Where an existing implementation conflicts, record the noncompliance and plan a safe correction; do not silently redesign it.
 
 ## 1. Agree the complete workflow before building
