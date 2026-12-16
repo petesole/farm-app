@@ -62,6 +62,7 @@ const deps = {
 };
 for (const [file, extra] of [
   ["app/login.tsx",{"@/components/themed-text":{ThemedText:"Text"},"@/components/themed-view":{ThemedView:"View"},
+    "@/lib/sprayer-identity":{},"@/utils/sprayer-api":{},"@/utils/sprayer-config":{SPRAYER_APP:false},
     "@/utils/stock-workflow":{},"@react-native-async-storage/async-storage":{}}],
   ["app/(tabs)/main-dashboard.tsx",{"@/components/jspl/JsplDashboardButton":{JsplDashboardButton:"Button"},"@expo/vector-icons/MaterialIcons":{default:"Icon"}}],
 ]) {
