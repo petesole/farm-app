@@ -13,6 +13,7 @@ function loadFile(relative, modules = {}) {
   const output = {};
   const requireDependency = name => {
     if (Object.hasOwn(modules, name)) return modules[name];
+    if (name === "./zimDate") return loadFile("lib/zimDate.ts");
     if (name === "react/jsx-runtime") return {jsx, jsxs, Fragment:React.Fragment};
     throw new Error("Unknown test dependency " + name);
   };
@@ -44,6 +45,7 @@ async function run() {
     auth:{getSession:async () => ({data:{session:{user:{id:"operator"}}}})},
     rpc:async name => {
       requests.push(name);
+      if (name === "tractor_programme_week") return {data:{targets:[],days:[]}};
       if (name === "jobs_app_week_data") return {data:{jobs,progress:[]}};
       if (name === "jobs_app_week_index") return failHistory ? {error:{message:"timeout"}} : {data:[]};
       if (name === "jobs_app_sync_progress" && failQueue) return {error:{message:"report needs review"}};
@@ -51,6 +53,7 @@ async function run() {
     },
   };
   const offline = loadFile("lib/jobs-app-offline.ts", {
+    "@/lib/tractor-programme":loadFile("lib/tractor-programme.ts"),
     "react-native":{Platform:platform}, "@/supabase":{supabase}, "@/lib/jobs-progress":calculations,
     "@/lib/tractor-programme":{weeklyTractorRows:()=>[]},
     "expo-network":{getNetworkStateAsync:async () => network},
@@ -89,8 +92,8 @@ async function run() {
   let destination;
   const route = {push:value=>{destination=value;}};
   const dashboard = loadFile("app/(tabs)/main-dashboard.tsx", {
-    react:{useState:()=>[true,()=>{}],useEffect:()=>{}}, "react-native":native,
     "@expo/vector-icons/MaterialIcons":{default:"Icon"},
+    react:{useState:()=>[true,()=>{}],useEffect:()=>{}}, "react-native":native,
     "expo-router":{router:route}, "@/supabase":{supabase},
     "@/components/jspl/JsplModuleHeader":{JsplModuleHeader:"Header"},
     "@/components/jspl/JsplDashboardButton":{JsplDashboardButton:button}, "@/constants/jspl-design":design,
@@ -104,7 +107,7 @@ async function run() {
   assert.equal(destination,"/(tabs)/jobs-app");
 
   const weekStore = {...result.store, weekIndex:[], pending:[]};
-  const all = {assignment:"all",crop:[],trace:[],job:[],hectares:[],tractorClass:[],tractorNames:[]};
+  const all = {assignment:"all",crop:"all",trace:"all",job:"all",hectares:"all"};
   let states;
   const webReport = loadFile("components/jobs/WeeklyOperationsWeb.tsx", {
     "@/components/jspl/JsplModuleHeader":{JsplModuleHeader:"Header"},
@@ -137,8 +140,11 @@ async function run() {
     return React.Children.toArray(row.props.children).filter(node => node.type === "td");
   }
   const web = renderReport(all);
-  const fields=descendants(web.props.filters).map(node=>node.props.accessibilityLabel).filter(Boolean);
-  assert.deepEqual(fields,["Crop","Trace code","Job","Tractor class"]);
+  const filters = descendants(web.props.filters).filter(node => node.type === "Combo");
+  assert.deepEqual(filters.map(node => node.props.label), ["Assignment","Crop","Trace code","Job"]);
+  web.props.openTractors();
+  assert.deepEqual(destination,{pathname:"/(tabs)/tractor-operations",params:{week,entry:"planning"}});
+  assert(filters.every(node => node.props.compactWeb && node.props.hideLabel));
   assert.equal(web.props.clearFilters, undefined);
   assert.deepEqual(web.elements.filter(node => node.type === "th").map(node => node.props.children),
     ["Crop","Trace","Job","Plan (ha)","Done (ha)","Bal (ha)","Hours","Update"]);

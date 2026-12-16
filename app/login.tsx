@@ -27,6 +27,8 @@ function landingForRole(roleName: string) {
 
   if (r === "admin") return "/(tabs)/main-dashboard";
   if (r === "operations") return "/(tabs)/jobs-app";
+  if (r === "irrigation") return "/(tabs)/irrigation_main_dashboard";
+  if (r === "sprayer") return "/sprayer";
   if (r === "buyer") return "/(tabs)/buying";
   if (r === "stock") return "/stock";
   if (r === "driver") return "/(tabs)/town-trips";
@@ -76,8 +78,10 @@ export default function LoginScreen() {
         return;
       }
       const roles = (access || []).map((r: string) => norm(r));
+      let sprayerAccess=false;
       try {
         const stock=(await stockRequest("?stock_access=1")).access;
+        sprayerAccess=stock?.is_sprayer===true;
         if(stock?.home_role)roles.push(stock.home_role);
         else if(stock?.is_stock)roles.push("stock");
         else if(stock?.is_buyer)roles.push("buyer");
@@ -87,6 +91,24 @@ export default function LoginScreen() {
       const { data: jobsAccess, error: jobsAccessError } = await supabase.rpc("jobs_app_can_access");
       const canUseJobsApp = !jobsAccessError && jobsAccess === true;
       const hasFarmingRole = roles.some((r: string) => ["admin", "manager", "fuel", "labour", "rainfall", "irrigation", "stock", "buyer", "driver", "workshop", "pastel"].includes(r));
+      if (SPRAYER_APP || (!hasFarmingRole && !canUseJobsApp && sprayerAccess)) {
+        if (!sprayerAccess) {
+          await supabase.auth.signOut();
+          setStatus("Unable to verify Sprayer access for this account.");
+          return;
+        }
+        try {
+          await verifyPhoneAccess();
+        } catch {
+          await supabase.auth.signOut();
+          setStatus("Unable to verify access with the Sprayer service.");
+          return;
+        }
+        await AsyncStorage.setItem("app_user",JSON.stringify({user_id:auth.user.id,username:auth.user.email,role:"sprayer"}));
+        await AsyncStorage.setItem("role","sprayer");
+        router.replace(landingForRole("sprayer"));
+        return;
+      }
       if (!hasFarmingRole && !canUseJobsApp) {
         await supabase.auth.signOut();
         setStatus("Your account has no assigned Farm Management role.");
