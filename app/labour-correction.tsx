@@ -25,17 +25,23 @@ export default function LabourCorrection(){
   if(adding ? !workDate || !/^\d{4}-\d{2}-\d{2}$/.test(workDate) : !Number.isSafeInteger(id)||id<=0)throw Error("Invalid saved Labour reference");
   let request=supabase.from("labour_v2_report_rows").select("source_id,source_type,labour_date,tracecode_id,activity_id,labour_qty,kgs,unit_cost");
   request=adding ? request.eq("labour_date",workDate!) : request.eq("source_type",sourceType).eq("source_id",id);
+  const traceRequest=supabase.from("tracecode").select("tracecode_id,tracecode_name").order("tracecode_name");
+  if(adding){
+   traceRequest.lte("start_date",workDate!).or("end_date.is.null,end_date.gte."+workDate);
+  }
   const [r,a,t]=await Promise.all([
    request.limit(1),
    supabase.from("labour_v2_activity").select("activity_id,activity_name,active,labour_measure").order("activity_name"),
-   supabase.from("tracecode").select("tracecode_id,tracecode_name").order("tracecode_name")
+   traceRequest
   ]);
   if(r.error||a.error||t.error)throw Error(r.error?.message||a.error?.message||t.error?.message);
   const record=r.data?.[0] as Row|undefined;
   if(!record)throw Error("Saved Labour record not found");
   if(!alive)return;
   setSavedDate(record.labour_date);setActivities(a.data||[]);setTraces(t.data||[]);
-  if(!adding){
+  if(adding){
+   setTraceId("");
+  }else{
    setTraceId(String(record.tracecode_id));setActivityId(String(record.activity_id));setQty(String(record.labour_qty));setKgs(record.kgs==null?"":String(record.kgs));setRate(String(record.unit_cost));
   }
  }catch(e){if(alive)setError(e instanceof Error?e.message:String(e))}finally{if(alive)setLoading(false)}})();return()=>{alive=false}},[adding,id,workDate,sourceType]);
@@ -47,6 +53,7 @@ export default function LabourCorrection(){
   if(saving)return;
 
   if(!traceId||!activity){setError("Select a trace and activity.");return;}
+  if(adding&&!traces.some(t=>String(t.tracecode_id)===traceId)){setError("Select a trace open on the saved date.");return;}
   if(!measure.trim()||!Number.isFinite(Number(measure))||Number(measure)<=0||!rate.trim()||!Number.isFinite(Number(rate))||Number(rate)<0){setError("Enter a positive measure and valid unit cost.");return;}
   if(reason.trim().length<8){setError("Enter a correction reason of at least eight characters.");return;}
   setError("");
