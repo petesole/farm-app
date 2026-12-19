@@ -217,9 +217,9 @@ export default function PotatoMarket() {
       if(e)throw new Error(e.message);
       const updated=await load();
       if((updated?.dispatches||[]).some((x:Dispatch)=>x.dispatch_id===dispatch.dispatch_id))
-        throw new Error("D-Note still awaits allocation; verify before retrying.");
+        throw new Error("D-Note price has not been confirmed; refresh and verify before retrying.");
       setDispatchId("");setPrices({});setPresaleChoice("");setDiversionReason("");setCorrectionMode(false);setCorrectionReason("");
-      setNotice(correctionMode?"Corrected D-Note with retained audit history.":"D-Note allocation saved and verified.");
+      setNotice(correctionMode?"Corrected D-Note with retained audit history.":"D-Note prices saved and verified.");
     }catch(e:any){setError(e.message||"Allocation failed.");}
     finally{setBusy(false);}
   }
@@ -328,8 +328,8 @@ export default function PotatoMarket() {
 
 
     {tab==="sale"&&<View style={{backgroundColor:"white",padding:14,borderRadius:8}}>
-      <Text style={{fontSize:20,fontWeight:"700"}}>D-Note Stock Allocation</Text>
-      <Text style={{color:C.textSecondary}}>Normal stock uses FIFO. The WB computer remains unchanged.</Text>
+      <Text style={{fontSize:20,fontWeight:"700"}}>D-Note Pricing</Text>
+      <Text style={{color:C.textSecondary}}>Stock is allocated automatically from posted grading on departure. Enter market prices here.</Text>
       <Button label={correctionMode?"Cancel correction":"Correct latest allocation"} disabled={!correctionMode&&!latestAllocated}
         onPress={()=>{
           if(correctionMode){setCorrectionMode(false);setCorrectionReason("");setDispatchId("");setPrices({});setPresaleChoice("");}
@@ -343,7 +343,7 @@ export default function PotatoMarket() {
       {correctionMode&&<Text style={{color:C.danger}}>Correction is permitted only on the latest allocation, with a mandatory audit reason. Later movements may prevent older corrections.</Text>}
       {correctionMode?<Text style={{fontWeight:"700",marginVertical:6}}>Correcting {latestAllocated?.dnote_number}</Text>:
       <Picker selectedValue={dispatchId} onValueChange={v=>{setDispatchId(v);setPrices({});setPresaleChoice("");}}>
-        <Picker.Item label="Choose unallocated D-Note" value=""/>
+        <Picker.Item label="Choose D-Note awaiting prices" value=""/>
         {availableDNotes.map(d=><Picker.Item key={d.dispatch_id} value={d.dispatch_id} label={`${d.dnote_number} · ${marketByDispatchId.get(d.dispatch_id)?.trim() || "Unassigned market"} · ${showDate(d.dnote_date)}`}/>)}
       </Picker>}
       {dispatch&&<>
@@ -368,9 +368,9 @@ export default function PotatoMarket() {
             <Text style={{width:120}}>{num(dispatch.counts[code])} pockets</Text>
             {source!=="presale"&&<TextInput style={{...inputStyle,width:145}} placeholder="Price/pocket" keyboardType="decimal-pad" value={prices[code]||""} onChangeText={v=>setPrices(p=>({...p,[code]:v}))}/>}
           </View>)}
-        <Button label={busy?"Saving…":correctionMode?"Save audited correction":"Confirm stock allocation"} disabled={busy||(source!=="normal"&&!presaleChoice)} onPress={saveSale}/>
+        <Button label={busy?"Saving…":correctionMode?"Save audited correction":"Save D-Note prices"} disabled={busy||(source!=="normal"&&!presaleChoice)} onPress={saveSale}/>
       </>}
-      {!availableDNotes.length&&<Text>No D-Notes awaiting stock allocation.</Text>}
+      {!availableDNotes.length&&<Text>No D-Notes awaiting prices.</Text>}
     </View>}
     {tab === "payment" && <View style={{ backgroundColor: "white", padding: 14, borderRadius: 8 }}>
       <Text style={{fontSize:20,fontWeight:"700"}}>Market Payment / Pre-Sale</Text>
@@ -593,11 +593,11 @@ export default function PotatoMarket() {
     {tab==="field"&&<View style={{backgroundColor:"white",padding:14,borderRadius:8}}>
       <Text style={{fontSize:20,fontWeight:"700",marginBottom:8}}>Potato Field Report</Text>
       {!!pendingSizes.length&&<Text style={{color:C.danger,fontWeight:"700"}}>
-        Provisional stock: D-Notes still awaiting allocation — {pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · ")}
+        Dispatch quantities awaiting field stock — {pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · ")}
       </Text>}
       {!!seasonStockBalances.length && <View style={{marginVertical:10,gap:5}}>
         <Text style={{fontWeight:"700"}}>Season stock after dispatches (pockets)</Text>
-        <Text>Includes dispatched D-Notes awaiting stock. Field stock below follows confirmed field allocations.</Text>
+        <Text>Includes every physical dispatch. Field balances use confirmed grading allocations.</Text>
         {[...new Map(seasonStockBalances.map(row => [row.season_id, row.season_name])).entries()].map(([id, name]) =>
           <View key={id} style={{flexDirection:"row",flexWrap:"wrap",gap:10}}>
             <Text style={{fontWeight:"700"}}>{name}</Text>
