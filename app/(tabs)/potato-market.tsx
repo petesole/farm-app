@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { router } from "expo-router";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Picker } from "@react-native-picker/picker";
 import { supabase } from "@/supabase";
 import { parseJsplDateInput, displayJsplDate } from "@/utils/jspl-input";
@@ -14,7 +14,7 @@ type Market = { id: number; name: string };
 type Payment = { payment_id: string; market_id: number | null; customer_id?: number | null; market_name: string; payment_date: string; amount: number; note: string | null; market_reference: string | null };
 type PresaleSize={size_code:string;contracted:number;price:number;allocated:number;collected:number;awaiting:number;reserved:number;sold_value:number};
 type Presale={presale_id:string;reference:string;contract_date:string;customer_id:number;customer_name:string;tracecode_id:number;trace_name:string;status:string;lines:PresaleSize[]};
-type FieldV2={tracecode_id:number;tracecode_name:string;hectares:number;raw_kg:number;waste_kg:number;size_code:string;size_name:string;sort_order:number;processed_pockets:number;processed_kg:number;stock_pockets:number;stock_kg:number;sold_pockets:number;sold_kg:number;sold_value:number};
+type FieldV2={tracecode_id:number;tracecode_name:string;season_id?:number;hectares:number;raw_kg:number;waste_kg:number;size_code:string;size_name:string;sort_order:number;processed_pockets:number;processed_kg:number;stock_pockets:number;stock_kg:number;sold_pockets:number;sold_kg:number;sold_value:number};
 type TransactionRow={entry_type:string;entry_id:string;entry_date:string;reference:string;customer_id:number;market_name:string;signed_amount:number;notes?:string|null};
 type DispatchWeight = {
   dispatch_id: string;
@@ -47,13 +47,134 @@ function ReportCell({value,width=90,bold=false}:{value:string;width?:number;bold
  return <Text style={{width,flexShrink:0,padding:6,fontWeight:bold?"700":"400"}}>{value}</Text>;
 }
 function FieldCell({value,width,bold=false,numeric=false}:{value:string;width:number;bold?:boolean;numeric?:boolean}){
-  return <Text style={{width,flexShrink:0,paddingHorizontal:4,paddingVertical:4,fontSize:12,lineHeight:16,textAlign:numeric?"right":"left",fontWeight:bold?"700":"400"}}>{value}</Text>;
+  return <Text style={{width,flexShrink:0,paddingHorizontal:4,paddingVertical:3,fontSize:12,lineHeight:16,textAlign:numeric?"right":"left",fontWeight:bold?"700":"400"}}>{value}</Text>;
 }
 const FIELD_WIDTHS={size:94,pockets:62,kg:72,percent:59,value:88,returnKg:77,gap:10};
 const FIELD_PROCESSED_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg+FIELD_WIDTHS.percent;
 const FIELD_STOCK_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg;
 const FIELD_SOLD_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg+FIELD_WIDTHS.value+FIELD_WIDTHS.returnKg;
 const FIELD_REPORT_WIDTH=FIELD_PROCESSED_WIDTH+FIELD_STOCK_WIDTH+FIELD_SOLD_WIDTH+2*FIELD_WIDTHS.gap;
+
+const FIELD_COLUMNS=[
+  {width:FIELD_WIDTHS.size,numeric:false},{width:FIELD_WIDTHS.pockets,numeric:true},{width:FIELD_WIDTHS.kg,numeric:true},{width:FIELD_WIDTHS.percent,numeric:true},
+  {width:FIELD_WIDTHS.size,numeric:false},{width:FIELD_WIDTHS.pockets,numeric:true},{width:FIELD_WIDTHS.kg,numeric:true},
+  {width:FIELD_WIDTHS.size,numeric:false},{width:FIELD_WIDTHS.pockets,numeric:true},{width:FIELD_WIDTHS.kg,numeric:true},{width:FIELD_WIDTHS.value,numeric:true},{width:FIELD_WIDTHS.returnKg,numeric:true}
+];
+type FieldTableRow={kind:"header"|"detail"|"waste"|"total";cells:string[]};
+const fieldSizeName=(r:FieldV2)=>sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name;
+function fieldReportPresentation(rows:FieldV2[]){
+  const name=rows[0]?.tracecode_name||"";
+  const hectares=Number(rows[0]?.hectares||0);
+  const rawKg=Number(rows[0]?.raw_kg||0), wasteKg=Number(rows[0]?.waste_kg||0);
+  const processKg=rows.reduce((v,r)=>v+Number(r.processed_kg||0),0);
+  const soldKg=rows.reduce((v,r)=>v+Number(r.sold_kg||0),0);
+  const soldPockets=rows.reduce((v,r)=>v+Number(r.sold_pockets||0),0);
+  const soldValue=rows.reduce((v,r)=>v+Number(r.sold_value||0),0);
+  const processedTotal=processKg+wasteKg;
+  const summary=[
+    ["Raw Product (kg)",num(rawKg)],["Yield/Ha Raw",money(hectares?rawKg/hectares:0)],
+    ["Yield/Ha Processed",money(hectares?processKg/hectares:0)],
+    ["Yield/Ha Sold",money(hectares?soldKg/hectares:0)],["Price/Ha Sold","$"+money(hectares?soldValue/hectares:0)]
+  ];
+  const table:FieldTableRow[]=[
+    {kind:"header",cells:["Grading","Pockets","Kgs","%","","Pockets","Kgs","","Pockets","Kgs","Value","Return/Kg"]},
+    ...rows.map((r):FieldTableRow=>({kind:"detail",cells:[
+      fieldSizeName(r),Number(r.processed_pockets)?num(r.processed_pockets):"",Number(r.processed_kg)?num(r.processed_kg):"–",
+      Number(r.processed_kg)&&processedTotal?(100*Number(r.processed_kg)/processedTotal).toFixed(2)+"%":"",
+      fieldSizeName(r),num(r.stock_pockets),num(r.stock_kg),fieldSizeName(r),
+      Number(r.sold_pockets)?num(r.sold_pockets):"",Number(r.sold_kg)?num(r.sold_kg):"",
+      Number(r.sold_value)?"$"+money(r.sold_value):"",Number(r.sold_kg)?"$"+money(Number(r.sold_value)/Number(r.sold_kg)):""
+    ]})),
+    // Keep Waste aligned with Stock and Sold totals; the Sold pocket total is now explicitly required.
+    {kind:"waste",cells:["Waste","",num(wasteKg),processedTotal?(100*wasteKg/processedTotal).toFixed(2)+"%":"0.00%",
+      "Total",num(rows.reduce((v,r)=>v+Number(r.stock_pockets||0),0)),num(rows.reduce((v,r)=>v+Number(r.stock_kg||0),0)),
+      "Total",num(soldPockets),num(soldKg),"$"+money(soldValue),soldKg?"$"+money(soldValue/soldKg):""]},
+    {kind:"total",cells:["Total",num(rows.reduce((v,r)=>v+Number(r.processed_pockets||0),0)),num(processedTotal),""]}
+  ];
+  return {name,hectares,summary,table,soldPockets};
+}
+function fieldStockLines(balances:SeasonStockBalance[]){
+  return [...new Map(balances.map(row=>[row.season_id,row.season_name])).entries()].map(([id,name])=>
+    name+": "+balances.filter(row=>row.season_id===id).map(row=>
+      (sizes.find(([code])=>code===row.size_code)?.[1]??row.size_code)+" "+num(row.pockets)).join("  ·  "));
+}
+async function makeFieldReportPdf(report:ReturnType<typeof fieldReportPresentation>,stockLines:string[],pendingText:string,date:string){
+  // Match the existing weighbridge PDF implementation's Metro-compatible pdf-lib build.
+  const {PDFDocument,StandardFonts,rgb}=require("pdf-lib/dist/pdf-lib.js") as typeof import("pdf-lib");
+  const pdf=await PDFDocument.create();
+  const width=841.89,height=595.28,margin=26,bodyWidth=width-2*margin;
+  const page=pdf.addPage([width,height]); // Always one A4 landscape page.
+  const regular=await pdf.embedFont(StandardFonts.Helvetica), bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  const green=rgb(.10,.26,.17), ink=rgb(.13,.19,.16), muted=rgb(.30,.36,.32), line=rgb(.82,.86,.83);
+  const tint=rgb(.93,.96,.93), white=rgb(1,1,1), peach=rgb(.98,.88,.82), danger=rgb(.65,.15,.12);
+  // Every text run is measured and fitted to its own cell; coordinates use top-down points.
+  const draw=(value:string,x:number,top:number,maxWidth:number,fontSize=10,heavy=false,right=false,color=ink)=>{
+    if(!value)return;
+    const font=heavy?bold:regular;
+    const ascii=value.replace(/[^\x20-\x7e\u00b7\u2013\u2014]/g,"-");
+    const size=Math.min(fontSize,maxWidth*fontSize/Math.max(1,font.widthOfTextAtSize(ascii,fontSize)));
+    if(size<7)throw new Error("A report value is too long to print legibly on one page.");
+    const w=font.widthOfTextAtSize(ascii,size);
+    page.drawText(ascii,{x:right?x+maxWidth-w:x,y:height-top-size,font,size,color});
+  };
+  const rect=(x:number,top:number,w:number,h:number,color:ReturnType<typeof rgb>)=>page.drawRectangle({x,y:height-top-h,width:w,height:h,color});
+  const horizontal=(y:number)=>page.drawLine({start:{x:margin,y:height-y},end:{x:width-margin,y:height-y},color:line,thickness:.5});
+  const wrap=(value:string,maxWidth:number,fontSize:number)=>{
+    const lines:string[]=[];let current="";
+    for(const word of value.split(/\s+/)){
+      const next=current?current+" "+word:word;
+      if(current&&regular.widthOfTextAtSize(next,fontSize)>maxWidth){lines.push(current);current=word;}else current=next;
+    }
+    if(current)lines.push(current);return lines;
+  };
+  rect(margin,26,bodyWidth,45,green);
+  draw("JOHN SOLE (PRIVATE) LIMITED",margin+12,34,bodyWidth-24,10,true,false,white);
+  draw("Potato Field Report",margin+12,49,bodyWidth-24,16,true,false,white);
+  draw(date,margin+bodyWidth-112,51,100,10,false,true,white);
+  draw(report.name,margin,82,bodyWidth-100,17,true,false,green);
+  draw(num(report.hectares)+" Ha",width-margin-95,86,95,11,true,true);
+  let y=107;
+  const gap=5,metricW=(bodyWidth-gap*4)/5;
+  report.summary.forEach(([label,value],i)=>{
+    const x=margin+i*(metricW+gap);
+    rect(x,y,metricW,37,tint);
+    draw(label,x+7,y+5,metricW-14,9,false,false,muted);
+    draw(value,x+7,y+17,metricW-14,13,true);
+  });
+  y+=46;
+  if(pendingText){for(const part of wrap(pendingText,bodyWidth,9)){draw(part,margin,y,bodyWidth,9,true,false,danger);y+=12;}y+=3;}
+  if(stockLines.length){
+    draw("Season stock after dispatches (pockets)",margin,y,bodyWidth,9,true,false,green);y+=12;
+    for(const stockLine of stockLines){
+      for(const part of wrap(stockLine,bodyWidth,9)){draw(part,margin,y,bodyWidth,9,false,false,/\s-\d/.test(stockLine)?danger:ink);y+=12;}
+    }
+    draw("All departures included; field stock uses confirmed allocations.",margin,y,bodyWidth,8,false,false,muted);y+=14;
+  }
+  const scale=bodyWidth/FIELD_REPORT_WIDTH;
+  let groupX=margin;
+  for(const [label,groupWidth] of [["Processed",FIELD_PROCESSED_WIDTH],["Stock",FIELD_STOCK_WIDTH],["Sold",FIELD_SOLD_WIDTH]] as const){
+    const w=groupWidth*scale; rect(groupX,y,w,22,green);draw(label,groupX+6,y+5,w-12,11,true,false,white);
+    groupX+=w+FIELD_WIDTHS.gap*scale;
+  }
+  y+=22;
+  const rowHeight=Math.min(25,(height-35-y)/report.table.length);
+  if(rowHeight<18)throw new Error("This report has too many rows to fit legibly on one page.");
+  for(const row of report.table){
+    let x=margin;
+    row.cells.forEach((value,i)=>{
+      if(i===4||i===7)x+=FIELD_WIDTHS.gap*scale;
+      const col=FIELD_COLUMNS[i];const w=col.width*scale;
+      const background=row.kind==="header"?tint:row.kind==="waste"?(i<4?peach:tint):row.kind==="total"?tint:null;
+      if(background)rect(x,y,w,rowHeight,background);
+      draw(value,x+4,y+(rowHeight-10)/2,w-8,row.kind==="header"?9.5:10,row.kind!=="detail",col.numeric);
+      x+=w;
+    });
+    horizontal(y+rowHeight);y+=rowHeight;
+  }
+  draw("Field quantities and values as recorded in the Potato Field Report.",margin,height-23,bodyWidth,8,false,false,muted);
+  if(pdf.getPageCount()!==1)throw new Error("PDF must contain exactly one page.");
+  return pdf.save();
+}
 export default function PotatoMarket() {
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,6 +183,7 @@ export default function PotatoMarket() {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [selectedReportField, setSelectedReportField] = useState<number | null>(null);
+  const [pdfBusy,setPdfBusy]=useState(false);
 
   const [tab, setTab] = useState<"sale"|"payment"|"transactions"|"presale_report"|"field">("sale");
   const [marketEntryType,setMarketEntryType]=useState<"payment"|"presale">("payment");
@@ -182,13 +304,25 @@ export default function PotatoMarket() {
   ] as const;
   const reportFields=[...new Map(reportV2.filter(r=>Number(r.raw_kg)>0||Number(r.processed_pockets)>0||Number(r.sold_pockets)>0).map(r=>[r.tracecode_id,{id:r.tracecode_id,name:r.tracecode_name}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const selectedRows=reportV2.filter(r=>r.tracecode_id===selectedReportField).sort((a,b)=>sizes.findIndex(([code])=>code===a.size_code)-sizes.findIndex(([code])=>code===b.size_code));
-  const reportHa=Number(selectedRows[0]?.hectares||0);
-  const rawKg=Number(selectedRows[0]?.raw_kg||0);
-  const wasteKg=Number(selectedRows[0]?.waste_kg||0);
-  const processKg=selectedRows.reduce((v,r)=>v+Number(r.processed_kg||0),0);
-  const soldKg=selectedRows.reduce((v,r)=>v+Number(r.sold_kg||0),0);
-  const soldValue=selectedRows.reduce((v,r)=>v+Number(r.sold_value||0),0);
-  const processedTotal=processKg+wasteKg;
+  const fieldReport=fieldReportPresentation(selectedRows);
+  const reportSeasonId=selectedRows[0]?.season_id;
+  const relevantSeasonStock=reportSeasonId==null?seasonStockBalances:seasonStockBalances.filter(row=>Number(row.season_id)===Number(reportSeasonId));
+  const stockLines=fieldStockLines(relevantSeasonStock);
+  const pendingText=pendingSizes.length?"Dispatch quantities awaiting field stock — "+pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · "):"";
+  async function downloadFieldReportPdf(){
+    if(!selectedRows.length||pdfBusy||Platform.OS!=="web")return;
+    setPdfBusy(true);setError("");
+    try{
+      const bytes=await makeFieldReportPdf(fieldReport,stockLines,pendingText,today());
+      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes)],{type:"application/pdf"}));
+      const anchor=document.createElement("a");
+      anchor.href=url;
+      anchor.download="Potato_Field_Report_"+fieldReport.name.replace(/[^a-zA-Z0-9_-]+/g,"_")+"_"+today().replace(/\//g,"-")+".pdf";
+      document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),15000);
+    }catch(e){setError(e instanceof Error?e.message:"Unable to generate the PDF report.");}
+    finally{setPdfBusy(false);}
+  }
   useEffect(() => {
     if (editingPayment) {
       const paymentMarketId = editingPayment.customer_id ?? editingPayment.market_id;
@@ -598,120 +732,59 @@ export default function PotatoMarket() {
       })()}
     </View>}
 
-    {tab==="field"&&<View style={{backgroundColor:"white",padding:10,borderRadius:8}}>
-      <Text style={{fontSize:18,fontWeight:"700",marginBottom:4}}>Potato Field Report</Text>
-      {!!pendingSizes.length&&<Text style={{color:C.danger,fontWeight:"700"}}>
-        Dispatch quantities awaiting field stock — {pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · ")}
-      </Text>}
-      {!!seasonStockBalances.length && <View style={{marginVertical:4,gap:2}}>
-        <Text style={{fontWeight:"700"}}>Season stock after dispatches (pockets)</Text>
-        <Text style={{fontSize:11,color:C.textSecondary}}>All departures included; field stock uses confirmed allocations.</Text>
-        {[...new Map(seasonStockBalances.map(row => [row.season_id, row.season_name])).entries()].map(([id, name]) =>
-          <View key={id} style={{flexDirection:"row",flexWrap:"wrap",gap:7}}>
-            <Text style={{fontWeight:"700"}}>{name}</Text>
-            {seasonStockBalances.filter(row => row.season_id === id).map(row =>
-              <Text key={row.size_code} style={{fontSize:12,...(Number(row.pockets)<0?{color:C.danger,fontWeight:"700"}:{})}}>
-                {sizes.find(([code]) => code === row.size_code)?.[1] ?? row.size_code} {num(row.pockets)}
-              </Text>
-            )}
-          </View>
-        )}
+    {tab==="field"&&<View style={{backgroundColor:"white",padding:8,borderRadius:8}}>
+      <View style={{flexDirection:"row",flexWrap:"wrap",gap:8,alignItems:"center",marginBottom:4}}>
+        <Text style={{fontSize:17,fontWeight:"700"}}>Potato Field Report</Text>
+        <View style={{flex:1,minWidth:210,maxWidth:360,zIndex:4}}>
+          <JsplSearchCombo label="Field" selector="trace" hideLabel compactWeb={Platform.OS==="web"}
+            options={reportFields.map(f=>({id:f.id,label:f.name,active:true}))}
+            value={selectedReportField} onChange={v=>setSelectedReportField(v==null?null:Number(v))}
+            placeholder="Choose field with potato receipts"/>
+        </View>
+        <Pressable accessibilityRole="button" onPress={downloadFieldReportPdf}
+          disabled={!selectedRows.length||pdfBusy||Platform.OS!=="web"}
+          style={{paddingHorizontal:12,paddingVertical:8,borderRadius:5,backgroundColor:!selectedRows.length||pdfBusy||Platform.OS!=="web"?"#9aa8a0":C.primaryDark}}>
+          <Text style={{fontSize:12,fontWeight:"700",color:"white"}}>{pdfBusy?"Generating PDF…":"PDF Report"}</Text>
+        </Pressable>
+        {Platform.OS!=="web"&&<Text style={{fontSize:11,color:C.textSecondary}}>PDF download available on desktop web.</Text>}
+      </View>
+      {!!pendingText&&<Text style={{color:C.danger,fontWeight:"700",fontSize:12}}>{pendingText}</Text>}
+      {!!stockLines.length&&<View style={{marginBottom:5,gap:1}}>
+        <Text style={{fontSize:12,fontWeight:"700"}}>Season stock after dispatches (pockets)</Text>
+        {stockLines.map((line,i)=><Text key={i} style={{fontSize:12,...(/\s-\d/.test(line)?{color:C.danger,fontWeight:"700"}:{})}}>{line}</Text>)}
+        <Text style={{fontSize:10,color:C.textSecondary}}>All departures included; field stock uses confirmed allocations.</Text>
       </View>}
-      <JsplSearchCombo label="Field" selector="trace"
-        options={reportFields.map(f=>({id:f.id,label:f.name,active:true}))}
-        value={selectedReportField}
-        onChange={v=>setSelectedReportField(v==null?null:Number(v))}
-        placeholder="Choose field with potato receipts"/>
-      {!!selectedRows.length&&<>
-        <ScrollView horizontal contentContainerStyle={{paddingVertical:4}}>
-          <View style={{width:FIELD_REPORT_WIDTH}}>
-            <View style={{marginBottom:6}}>
-              <View style={{flexDirection:"row",alignItems:"baseline",gap:12,marginBottom:4}}>
-                <Text style={{fontSize:17,fontWeight:"700"}}>{selectedRows[0].tracecode_name}</Text>
-                <Text style={{fontSize:12}}>{num(reportHa)} Ha</Text>
-              </View>
-              <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
-                {[
-                  ["Raw Product (kg)",num(rawKg)],
-                  ["Yield/Ha Raw",money(reportHa?rawKg/reportHa:0)],
-                  ["Yield/Ha Processed",money(reportHa?processKg/reportHa:0)],
-                  ["Yield/Ha Sold",money(reportHa?soldKg/reportHa:0)],
-                  ["Price/Ha Sold","$"+money(reportHa?soldValue/reportHa:0)]
-                ].map(([label,value])=><View key={label} style={{flex:1,minWidth:140,paddingHorizontal:7,paddingVertical:4,backgroundColor:"#f3f6f3",borderRadius:4}}>
-                  <Text style={{fontSize:11,color:C.textSecondary}}>{label}</Text>
-                  <Text style={{fontSize:13,fontWeight:"700"}}>{value}</Text>
-                </View>)}
-              </View>
+      {!!selectedRows.length&&<ScrollView horizontal contentContainerStyle={{paddingVertical:2}}>
+        <View style={{width:FIELD_REPORT_WIDTH}}>
+          <View style={{marginBottom:5}}>
+            <View style={{flexDirection:"row",alignItems:"baseline",gap:12,marginBottom:3}}>
+              <Text style={{fontSize:16,fontWeight:"700"}}>{fieldReport.name}</Text>
+              <Text style={{fontSize:12}}>{num(fieldReport.hectares)} Ha</Text>
             </View>
-            <View style={{flexDirection:"row",marginBottom:2}}>
-              <Text style={{width:FIELD_PROCESSED_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Processed</Text>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <Text style={{width:FIELD_STOCK_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Stock</Text>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <Text style={{width:FIELD_SOLD_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Sold</Text>
-            </View>
-            <View style={{flexDirection:"row",borderBottomWidth:2,borderColor:C.border}}>
-              <FieldCell width={FIELD_WIDTHS.size} bold value="Grading"/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
-              <FieldCell width={FIELD_WIDTHS.percent} numeric bold value="%"/>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} bold value=""/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} bold value=""/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
-              <FieldCell width={FIELD_WIDTHS.value} numeric bold value="Value"/>
-              <FieldCell width={FIELD_WIDTHS.returnKg} numeric bold value="Return/Kg"/>
-            </View>
-            {selectedRows.map(r=><View key={r.size_code}
-              style={{flexDirection:"row",borderBottomWidth:1,borderColor:"#d3d8d3"}}>
-              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={Number(r.processed_pockets)?num(r.processed_pockets):""}/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric value={Number(r.processed_kg)?num(r.processed_kg):"–"}/>
-              <FieldCell width={FIELD_WIDTHS.percent} numeric value={Number(r.processed_kg)&&processedTotal?(100*Number(r.processed_kg)/processedTotal).toFixed(2)+"%":""}/>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={num(r.stock_pockets)}/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric value={num(r.stock_kg)}/>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={Number(r.sold_pockets)?num(r.sold_pockets):""}/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric value={Number(r.sold_kg)?num(r.sold_kg):""}/>
-              <FieldCell width={FIELD_WIDTHS.value} numeric value={Number(r.sold_value)?"$"+money(r.sold_value):""}/>
-              <FieldCell width={FIELD_WIDTHS.returnKg} numeric value={Number(r.sold_kg)?"$"+money(Number(r.sold_value)/Number(r.sold_kg)):""}/>
-            </View>)}
-            {/* Excel row 18: Waste on left, Stock & Sold totals ON THIS SAME ROW. */}
-            <View style={{flexDirection:"row",borderBottomWidth:1,borderColor:C.border}}>
-              <View style={{flexDirection:"row",backgroundColor:"#fae1d3"}}>
-                <FieldCell width={FIELD_WIDTHS.size} value="Waste"/>
-                <FieldCell width={FIELD_WIDTHS.pockets} numeric value=""/>
-                <FieldCell width={FIELD_WIDTHS.kg} numeric value={num(wasteKg)}/>
-                <FieldCell width={FIELD_WIDTHS.percent} numeric value={processedTotal?(100*wasteKg/processedTotal).toFixed(2)+"%":"0.00%"}/>
-              </View>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} value=""/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_pockets||0),0))}/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_kg||0),0))}/>
-              <View style={{width:FIELD_WIDTHS.gap}}/>
-              <FieldCell width={FIELD_WIDTHS.size} value=""/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric value=""/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(soldKg)}/>
-              <FieldCell width={FIELD_WIDTHS.value} numeric bold value={"$"+money(soldValue)}/>
-              <FieldCell width={FIELD_WIDTHS.returnKg} numeric bold value={soldKg?"$"+money(soldValue/soldKg):""}/>
-            </View>
-            {/* Excel row 19: only the Processed grand total, including waste. */}
-            <View style={{flexDirection:"row"}}>
-              <FieldCell width={FIELD_WIDTHS.size} value=""/>
-              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.processed_pockets||0),0))}/>
-              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(processedTotal)}/>
-              <FieldCell width={FIELD_WIDTHS.percent} numeric value=""/>
+            <View style={{flexDirection:"row",flexWrap:"wrap",gap:5}}>
+              {fieldReport.summary.map(([label,value])=><View key={label} style={{flex:1,minWidth:140,paddingHorizontal:6,paddingVertical:3,backgroundColor:"#f3f6f3",borderRadius:4}}>
+                <Text style={{fontSize:11,color:C.textSecondary}}>{label}</Text>
+                <Text style={{fontSize:13,fontWeight:"700"}}>{value}</Text>
+              </View>)}
             </View>
           </View>
-        </ScrollView>
-      </>}
+          <View style={{flexDirection:"row",marginBottom:2}}>
+            <Text style={{width:FIELD_PROCESSED_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Processed</Text>
+            <View style={{width:FIELD_WIDTHS.gap}}/>
+            <Text style={{width:FIELD_STOCK_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Stock</Text>
+            <View style={{width:FIELD_WIDTHS.gap}}/>
+            <Text style={{width:FIELD_SOLD_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Sold</Text>
+          </View>
+          {fieldReport.table.map((row,i)=><View key={i} style={{flexDirection:"row",borderBottomWidth:row.kind==="header"?2:1,borderColor:C.border}}>
+            {row.cells.map((value,j)=><View key={j} style={{flexDirection:"row"}}>
+              {(j===4||j===7)&&<View style={{width:FIELD_WIDTHS.gap}}/>}
+              <View style={{backgroundColor:row.kind==="waste"?(j<4?"#fae1d3":"#f3f6f3"):row.kind==="total"?"#f3f6f3":undefined}}>
+                <FieldCell width={FIELD_COLUMNS[j].width} numeric={FIELD_COLUMNS[j].numeric} bold={row.kind!=="detail"} value={value}/>
+              </View>
+            </View>)}
+          </View>)}
+        </View>
+      </ScrollView>}
       {selectedReportField!==null&&!selectedRows.length&&<Text>No potato records for this field.</Text>}
     </View>}
   </ScrollView>;
