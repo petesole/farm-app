@@ -46,6 +46,14 @@ function Button({ label, onPress, disabled = false }: { label: string; onPress: 
 function ReportCell({value,width=90,bold=false}:{value:string;width?:number;bold?:boolean}){
  return <Text style={{width,flexShrink:0,padding:6,fontWeight:bold?"700":"400"}}>{value}</Text>;
 }
+function FieldCell({value,width,bold=false,numeric=false}:{value:string;width:number;bold?:boolean;numeric?:boolean}){
+  return <Text style={{width,flexShrink:0,paddingHorizontal:4,paddingVertical:4,fontSize:12,lineHeight:16,textAlign:numeric?"right":"left",fontWeight:bold?"700":"400"}}>{value}</Text>;
+}
+const FIELD_WIDTHS={size:94,pockets:62,kg:72,percent:59,value:88,returnKg:77,gap:10};
+const FIELD_PROCESSED_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg+FIELD_WIDTHS.percent;
+const FIELD_STOCK_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg;
+const FIELD_SOLD_WIDTH=FIELD_WIDTHS.size+FIELD_WIDTHS.pockets+FIELD_WIDTHS.kg+FIELD_WIDTHS.value+FIELD_WIDTHS.returnKg;
+const FIELD_REPORT_WIDTH=FIELD_PROCESSED_WIDTH+FIELD_STOCK_WIDTH+FIELD_SOLD_WIDTH+2*FIELD_WIDTHS.gap;
 export default function PotatoMarket() {
   const [admin, setAdmin] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -590,19 +598,19 @@ export default function PotatoMarket() {
       })()}
     </View>}
 
-    {tab==="field"&&<View style={{backgroundColor:"white",padding:14,borderRadius:8}}>
-      <Text style={{fontSize:20,fontWeight:"700",marginBottom:8}}>Potato Field Report</Text>
+    {tab==="field"&&<View style={{backgroundColor:"white",padding:10,borderRadius:8}}>
+      <Text style={{fontSize:18,fontWeight:"700",marginBottom:4}}>Potato Field Report</Text>
       {!!pendingSizes.length&&<Text style={{color:C.danger,fontWeight:"700"}}>
         Dispatch quantities awaiting field stock — {pendingSizes.map(p=>p.size_code+" "+num(p.pockets)).join(" · ")}
       </Text>}
-      {!!seasonStockBalances.length && <View style={{marginVertical:10,gap:5}}>
+      {!!seasonStockBalances.length && <View style={{marginVertical:4,gap:2}}>
         <Text style={{fontWeight:"700"}}>Season stock after dispatches (pockets)</Text>
-        <Text>Includes every physical dispatch. Field balances use confirmed grading allocations.</Text>
+        <Text style={{fontSize:11,color:C.textSecondary}}>All departures included; field stock uses confirmed allocations.</Text>
         {[...new Map(seasonStockBalances.map(row => [row.season_id, row.season_name])).entries()].map(([id, name]) =>
-          <View key={id} style={{flexDirection:"row",flexWrap:"wrap",gap:10}}>
+          <View key={id} style={{flexDirection:"row",flexWrap:"wrap",gap:7}}>
             <Text style={{fontWeight:"700"}}>{name}</Text>
             {seasonStockBalances.filter(row => row.season_id === id).map(row =>
-              <Text key={row.size_code} style={Number(row.pockets) < 0 ? {color:C.danger,fontWeight:"700"} : undefined}>
+              <Text key={row.size_code} style={{fontSize:12,...(Number(row.pockets)<0?{color:C.danger,fontWeight:"700"}:{})}}>
                 {sizes.find(([code]) => code === row.size_code)?.[1] ?? row.size_code} {num(row.pockets)}
               </Text>
             )}
@@ -615,101 +623,91 @@ export default function PotatoMarket() {
         onChange={v=>setSelectedReportField(v==null?null:Number(v))}
         placeholder="Choose field with potato receipts"/>
       {!!selectedRows.length&&<>
-        <ScrollView horizontal contentContainerStyle={{paddingVertical:8}}>
-          <View style={{width:1350}}>
-            <View style={{flexDirection:"row",justifyContent:"space-between",minHeight:145,marginBottom:14}}>
-              <View style={{width:500}}>
-                <Text style={{fontSize:21,fontWeight:"700",marginBottom:10}}>{selectedRows[0].tracecode_name}</Text>
-                <Text style={{marginBottom:8}}>{num(reportHa)} Ha</Text>
-                <View style={{flexDirection:"row",marginTop:3,marginBottom:7}}>
-                  <Text style={{width:205,fontWeight:"700"}}>Raw Product</Text>
-                  <Text style={{fontWeight:"700"}}>{num(rawKg)}</Text>
-                </View>
-                <View style={{flexDirection:"row",marginBottom:7}}>
-                  <Text style={{width:205}}>Yield/Ha Raw</Text>
-                  <Text>{money(reportHa?rawKg/reportHa:0)}</Text>
-                </View>
-                <View style={{flexDirection:"row"}}>
-                  <Text style={{width:205}}>Yield/Ha Processed</Text>
-                  <Text>{money(reportHa?processKg/reportHa:0)}</Text>
-                </View>
+        <ScrollView horizontal contentContainerStyle={{paddingVertical:4}}>
+          <View style={{width:FIELD_REPORT_WIDTH}}>
+            <View style={{marginBottom:6}}>
+              <View style={{flexDirection:"row",alignItems:"baseline",gap:12,marginBottom:4}}>
+                <Text style={{fontSize:17,fontWeight:"700"}}>{selectedRows[0].tracecode_name}</Text>
+                <Text style={{fontSize:12}}>{num(reportHa)} Ha</Text>
               </View>
-              <View style={{width:380,marginTop:77}}>
-                <View style={{flexDirection:"row",marginBottom:7}}>
-                  <Text style={{width:175}}>Yield/Ha Sold</Text>
-                  <Text>{money(reportHa?soldKg/reportHa:0)}</Text>
-                </View>
-                <View style={{flexDirection:"row"}}>
-                  <Text style={{width:175}}>Price/Ha Sold</Text>
-                  <Text>{"$"+money(reportHa?soldValue/reportHa:0)}</Text>
-                </View>
+              <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
+                {[
+                  ["Raw Product (kg)",num(rawKg)],
+                  ["Yield/Ha Raw",money(reportHa?rawKg/reportHa:0)],
+                  ["Yield/Ha Processed",money(reportHa?processKg/reportHa:0)],
+                  ["Yield/Ha Sold",money(reportHa?soldKg/reportHa:0)],
+                  ["Price/Ha Sold","$"+money(reportHa?soldValue/reportHa:0)]
+                ].map(([label,value])=><View key={label} style={{flex:1,minWidth:140,paddingHorizontal:7,paddingVertical:4,backgroundColor:"#f3f6f3",borderRadius:4}}>
+                  <Text style={{fontSize:11,color:C.textSecondary}}>{label}</Text>
+                  <Text style={{fontSize:13,fontWeight:"700"}}>{value}</Text>
+                </View>)}
               </View>
             </View>
-            <View style={{flexDirection:"row",marginBottom:4}}>
-              <Text style={{width:390,fontSize:17,fontWeight:"800"}}>Processed</Text>
-              <View style={{width:40}}/>
-              <Text style={{width:290,fontSize:17,fontWeight:"800"}}>Stock</Text>
-              <View style={{width:40}}/>
-              <Text style={{width:555,fontSize:17,fontWeight:"800"}}>Sold</Text>
+            <View style={{flexDirection:"row",marginBottom:2}}>
+              <Text style={{width:FIELD_PROCESSED_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Processed</Text>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <Text style={{width:FIELD_STOCK_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Stock</Text>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <Text style={{width:FIELD_SOLD_WIDTH,fontSize:13,fontWeight:"800",color:C.primaryDark}}>Sold</Text>
             </View>
             <View style={{flexDirection:"row",borderBottomWidth:2,borderColor:C.border}}>
-              <ReportCell width={135} bold value="Grading"/>
-              <ReportCell width={85} bold value="Pockets"/>
-              <ReportCell width={90} bold value="Kgs"/>
-              <ReportCell width={80} bold value="%"/>
-              <View style={{width:40}}/>
-              <ReportCell width={115} bold value=""/>
-              <ReportCell width={90} bold value="Pockets"/>
-              <ReportCell width={85} bold value="Kgs"/>
-              <View style={{width:40}}/>
-              <ReportCell width={130} bold value=""/>
-              <ReportCell width={85} bold value="Pockets"/>
-              <ReportCell width={95} bold value="Kgs"/>
-              <ReportCell width={120} bold value="Value"/>
-              <ReportCell width={125} bold value="Return/Kg"/>
+              <FieldCell width={FIELD_WIDTHS.size} bold value="Grading"/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
+              <FieldCell width={FIELD_WIDTHS.percent} numeric bold value="%"/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} bold value=""/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} bold value=""/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value="Pockets"/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value="Kgs"/>
+              <FieldCell width={FIELD_WIDTHS.value} numeric bold value="Value"/>
+              <FieldCell width={FIELD_WIDTHS.returnKg} numeric bold value="Return/Kg"/>
             </View>
             {selectedRows.map(r=><View key={r.size_code}
               style={{flexDirection:"row",borderBottomWidth:1,borderColor:"#d3d8d3"}}>
-              <ReportCell width={135} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <ReportCell width={85} value={Number(r.processed_pockets)?num(r.processed_pockets):""}/>
-              <ReportCell width={90} value={Number(r.processed_kg)?num(r.processed_kg):"–"}/>
-              <ReportCell width={80} value={Number(r.processed_kg)&&processedTotal?(100*Number(r.processed_kg)/processedTotal).toFixed(2)+"%":""}/>
-              <View style={{width:40}}/>
-              <ReportCell width={115} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <ReportCell width={90} value={num(r.stock_pockets)}/>
-              <ReportCell width={85} value={num(r.stock_kg)}/>
-              <View style={{width:40}}/>
-              <ReportCell width={130} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
-              <ReportCell width={85} value={Number(r.sold_pockets)?num(r.sold_pockets):""}/>
-              <ReportCell width={95} value={Number(r.sold_kg)?num(r.sold_kg):""}/>
-              <ReportCell width={120} value={Number(r.sold_value)?"$"+money(r.sold_value):""}/>
-              <ReportCell width={125} value={Number(r.sold_kg)?"$"+money(Number(r.sold_value)/Number(r.sold_kg)):""}/>
+              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={Number(r.processed_pockets)?num(r.processed_pockets):""}/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric value={Number(r.processed_kg)?num(r.processed_kg):"–"}/>
+              <FieldCell width={FIELD_WIDTHS.percent} numeric value={Number(r.processed_kg)&&processedTotal?(100*Number(r.processed_kg)/processedTotal).toFixed(2)+"%":""}/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={num(r.stock_pockets)}/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric value={num(r.stock_kg)}/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} value={sizes.find(([code])=>code===r.size_code)?.[1]||r.size_name}/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric value={Number(r.sold_pockets)?num(r.sold_pockets):""}/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric value={Number(r.sold_kg)?num(r.sold_kg):""}/>
+              <FieldCell width={FIELD_WIDTHS.value} numeric value={Number(r.sold_value)?"$"+money(r.sold_value):""}/>
+              <FieldCell width={FIELD_WIDTHS.returnKg} numeric value={Number(r.sold_kg)?"$"+money(Number(r.sold_value)/Number(r.sold_kg)):""}/>
             </View>)}
             {/* Excel row 18: Waste on left, Stock & Sold totals ON THIS SAME ROW. */}
             <View style={{flexDirection:"row",borderBottomWidth:1,borderColor:C.border}}>
               <View style={{flexDirection:"row",backgroundColor:"#fae1d3"}}>
-                <ReportCell width={135} value="Waste"/>
-                <ReportCell width={85} value=""/>
-                <ReportCell width={90} value={num(wasteKg)}/>
-                <ReportCell width={80} value={processedTotal?(100*wasteKg/processedTotal).toFixed(2)+"%":"0.00%"}/>
+                <FieldCell width={FIELD_WIDTHS.size} value="Waste"/>
+                <FieldCell width={FIELD_WIDTHS.pockets} numeric value=""/>
+                <FieldCell width={FIELD_WIDTHS.kg} numeric value={num(wasteKg)}/>
+                <FieldCell width={FIELD_WIDTHS.percent} numeric value={processedTotal?(100*wasteKg/processedTotal).toFixed(2)+"%":"0.00%"}/>
               </View>
-              <View style={{width:40}}/>
-              <ReportCell width={115} value=""/>
-              <ReportCell width={90} bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_pockets||0),0))}/>
-              <ReportCell width={85} bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_kg||0),0))}/>
-              <View style={{width:40}}/>
-              <ReportCell width={130} value=""/>
-              <ReportCell width={85} value=""/>
-              <ReportCell width={95} bold value={num(soldKg)}/>
-              <ReportCell width={120} bold value={"$"+money(soldValue)}/>
-              <ReportCell width={125} bold value={soldKg?"$"+money(soldValue/soldKg):""}/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} value=""/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_pockets||0),0))}/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.stock_kg||0),0))}/>
+              <View style={{width:FIELD_WIDTHS.gap}}/>
+              <FieldCell width={FIELD_WIDTHS.size} value=""/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric value=""/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(soldKg)}/>
+              <FieldCell width={FIELD_WIDTHS.value} numeric bold value={"$"+money(soldValue)}/>
+              <FieldCell width={FIELD_WIDTHS.returnKg} numeric bold value={soldKg?"$"+money(soldValue/soldKg):""}/>
             </View>
             {/* Excel row 19: only the Processed grand total, including waste. */}
             <View style={{flexDirection:"row"}}>
-              <ReportCell width={135} value=""/>
-              <ReportCell width={85} bold value={num(selectedRows.reduce((v,r)=>v+Number(r.processed_pockets||0),0))}/>
-              <ReportCell width={90} bold value={num(processedTotal)}/>
-              <ReportCell width={80} value=""/>
+              <FieldCell width={FIELD_WIDTHS.size} value=""/>
+              <FieldCell width={FIELD_WIDTHS.pockets} numeric bold value={num(selectedRows.reduce((v,r)=>v+Number(r.processed_pockets||0),0))}/>
+              <FieldCell width={FIELD_WIDTHS.kg} numeric bold value={num(processedTotal)}/>
+              <FieldCell width={FIELD_WIDTHS.percent} numeric value=""/>
             </View>
           </View>
         </ScrollView>
