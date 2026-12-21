@@ -46,13 +46,15 @@ with receipts as (
   group by 1,2
 ), graded as (
   select field_key,sum(pockets) graded_pockets,sum(kg) graded_kg,
-    jsonb_object_agg(size_code,pockets) size_counts from graded_by_size group by field_key
+    jsonb_object_agg(size_code,pockets) size_counts,
+    jsonb_object_agg(size_code,kg) size_kg from graded_by_size group by field_key
 ), report_rows as (
-  select coalesce(h.field_key,g.field_key) field_key,
+  select coalesce(h.field_key,g.field_key) field_key,t.tracecode_id,
     coalesce(t.tracecode_name,'Unallocated field / receipt variance') tracecode_name,
     coalesce(h.harvested_kg,0) harvested_kg,
     coalesce(g.graded_pockets,0) graded_pockets,coalesce(g.graded_kg,0) graded_kg,
-    coalesce(g.size_counts,'{}'::jsonb) size_counts
+    coalesce(g.size_counts,'{}'::jsonb) size_counts,
+    coalesce(g.size_kg,'{}'::jsonb) size_kg
   from harvested h full join graded g using(field_key)
   left join public.tracecode t on t.tracecode_id=nullif(coalesce(h.field_key,g.field_key),'unallocated')::bigint
 )
