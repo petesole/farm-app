@@ -1,0 +1,2 @@
+-- Deployed to FarmingMain. Do not run this documentation file as a migration.
+-- Canonical applied migration: supabase/migrations/20261221055217_potato_daily_harvest_grading_report.sql
