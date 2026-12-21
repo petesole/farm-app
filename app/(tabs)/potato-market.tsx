@@ -6,6 +6,7 @@ import { supabase } from "@/supabase";
 import { parseJsplDateInput, displayJsplDate } from "@/utils/jspl-input";
 import { JsplModuleHeader } from "@/components/jspl/JsplModuleHeader";
 import { JsplSearchCombo } from "@/components/jspl/JsplSearchCombo";
+import PotatoDailyReport from "@/components/jspl/PotatoDailyReport";
 import { jsplColors as C } from "@/constants/jspl-design";
 
 type Dispatch = { dispatch_id: string; dnote_number: string; dnote_date: string; counts: Record<string, number> };
@@ -185,7 +186,7 @@ export default function PotatoMarket() {
   const [selectedReportField, setSelectedReportField] = useState<number | null>(null);
   const [pdfBusy,setPdfBusy]=useState(false);
 
-  const [tab, setTab] = useState<"sale"|"payment"|"transactions"|"presale_report"|"field">("sale");
+  const [tab, setTab] = useState<"sale"|"payment"|"transactions"|"presale_report"|"field"|"daily">("sale");
   const [marketEntryType,setMarketEntryType]=useState<"payment"|"presale">("payment");
   const [presaleReportCustomer,setPresaleReportCustomer]=useState<number|null>(null);
   const [presaleReportContract,setPresaleReportContract]=useState("");
@@ -463,6 +464,7 @@ export default function PotatoMarket() {
       <Button label="Pre-Sale Report" onPress={() => setTab("presale_report")} />
       <Button label="Transaction Report" onPress={() => setTab("transactions")} />
       <Button label="Field Report" onPress={() => setTab("field")} />
+      <Button label="Daily Harvest & Grading" onPress={() => setTab("daily")} />
       <Button label="Refresh" onPress={() => load().catch((e: any) => setError(e.message))} />
     </View>
     {!!error && <Text style={{ color: "#b42318", marginVertical: 8 }}>{error}</Text>}
@@ -731,6 +733,8 @@ export default function PotatoMarket() {
         </>;
       })()}
     </View>}
+
+    {tab==="daily"&&<PotatoDailyReport/>}
 
     {tab==="field"&&<View style={{backgroundColor:"white",padding:8,borderRadius:8}}>
       <View style={{flexDirection:"row",flexWrap:"wrap",gap:8,alignItems:"center",marginBottom:4}}>
